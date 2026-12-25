@@ -152,6 +152,32 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun toolStepsStartFoldedAndOpenOnATap() {
+        val steps = CompanionJson.decodeFromString<List<Message>>("""
+            [
+              {"id":"s1","role":"bot","kind":"activity","at":2100,"tool":{"name":"open_page","ok":true},"turnId":"turn"},
+              {"id":"s2","role":"bot","kind":"activity","at":2200,"tool":{"name":"read_page","ok":true},"turnId":"turn"},
+              {"id":"late1","role":"bot","kind":"activity","at":6000,"tool":{"name":"save_page","ok":true},"turnId":"next"},
+              {"id":"late2","role":"bot","kind":"activity","at":6100,"tool":{"name":"close_page","ok":true},"turnId":"next"}
+            ]
+        """)
+        mount(null, transcript = listOf(messages[0], messages[1]) + steps.take(2) + messages.drop(2) + steps.drop(2))
+        for (name in listOf("open_page", "read_page", "save_page", "close_page")) compose.onNodeWithText(name).assertDoesNotExist()
+        compose.onNodeWithText("A dependency is missing.").assertIsDisplayed()
+        screenshot("transcript-steps-folded")
+
+        compose.onNodeWithText("Worked for 4s").performClick()
+        compose.onNodeWithText("open_page").assertIsDisplayed()
+        compose.onNodeWithText("read_page").assertIsDisplayed()
+        compose.onNodeWithText("Worked for 4s").performClick()
+        compose.onNodeWithText("open_page").assertDoesNotExist()
+
+        compose.onNodeWithText("Ran 2 steps").performClick()
+        compose.onNodeWithText("save_page").assertIsDisplayed()
+        screenshot("transcript-steps-open")
+    }
+
+    @Test
     fun compactionExpandsItsSummaryAndDigestRemainsHidden() {
         val summary = "Earlier context preserved for the next turn."
         val compact = Message("compact", Message.Role.BOT, Message.Kind.COMPACTION, 6000.0,
@@ -210,7 +236,7 @@ class TranscriptPresentationTest {
         compose.onNodeWithText(targetText).assertIsDisplayed()
     }
 
-    private fun mount(detail: ActivityDetail, reasoning: Boolean = false, transcript: List<Message> = messages) {
+    private fun mount(detail: ActivityDetail?, reasoning: Boolean = false, transcript: List<Message> = messages) {
         val fixture = bot(name = "Scout", busy = reasoning).copy(messages = if (reasoning) emptyList() else transcript)
         scene = WiringScene(
             connection = Connection(id = "transcript-fixture", name = "Offline fixture", host = "127.0.0.1", port = server.port),
@@ -222,7 +248,7 @@ class TranscriptPresentationTest {
                 awaitCancellation()
             }
         }
-        scene.environment.chatPreferences.setActivityDetail(detail)
+        detail?.let(scene.environment.chatPreferences::setActivityDetail)
         compose.setContent {
             CompositionLocalProvider(LocalCompanion provides scene.environment) {
                 CompanionTheme(darkTheme = false) {

@@ -19,7 +19,7 @@ sealed class Chat {
 
     val threadTitle: String
         get() = when (this) {
-            is BotChat -> bot.tasks?.firstOrNull { it.threadId == threadId }?.displayTitle ?: "Untitled thread"
+            is BotChat -> bot.tasks?.firstOrNull { it.threadId == threadId }?.displayTitle ?: "Untitled chat"
             is RoomChat -> room.tasks?.firstOrNull { it.threadId == threadId }?.displayTitle ?: "Conversation"
         }
 

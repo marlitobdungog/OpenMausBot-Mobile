@@ -18,19 +18,7 @@ import com.openmausbot.companion.core.threadGroups
  * are a compact sheet rather than a screen.
  */
 object TaskRules {
-    const val UNTITLED = "Untitled thread"
-
-    /** The line that tells a task apart from a routine. */
-    const val CONTEXT_FOOTER =
-        "A thread is one conversation and result. Each routine keeps its results in one thread."
-
-    /** The agent's job, or what this sheet is for when it has none. */
-    fun subtitle(bot: Bot): String = bot.title.ifEmpty { "Agent threads" }
-
-    fun subtitle(chat: Chat): String = when (chat) {
-        is Chat.BotChat -> subtitle(chat.bot)
-        is Chat.RoomChat -> "Group threads"
-    }
+    const val UNTITLED = "Untitled chat"
 
     /**
      * Filter navigation only; full task state still resolves run logs and approvals.

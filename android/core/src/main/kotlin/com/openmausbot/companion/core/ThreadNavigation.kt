@@ -6,7 +6,7 @@ data class BotThreadGroup(val project: BotProject?, val tasks: List<BotTask>) {
 }
 
 val BotTask.displayTitle: String
-    get() = title.trim().ifEmpty { "Untitled thread" }
+    get() = title.trim().ifEmpty { "Untitled chat" }
 
 /** The thread's own turn is running — the desktop's isWorking exactly.
  * A run counts as work here exactly as its row labels it Working. */
@@ -74,9 +74,29 @@ fun orderedThreads(
 ): List<BotTask> =
     tasks.sortedBy { attentionRank(it, activeThreadId, queued = it.threadId in queuedThreadIds) }
 
-/** Routine results are ordinary threads; only their internal per-run executions are hidden. */
+/** Routine results are ordinary threads. A run's own chat is left out, but not while it holds an unread report. */
 val Bot.visibleTasks: List<BotTask>
-    get() = tasks.orEmpty().filter { it.routineRunId == null }
+    get() = tasks.orEmpty().filter { it.routineRunId == null || it.hasUnreadReport }
+
+/** One routine's runs that have a chat, newest first. */
+data class RoutineRuns(val name: String, val runs: List<BotTask>)
+
+/** The start time the computer adds to a run's title: "Morning news · Dec 25, 6:02 PM". */
+private val RUN_TIME = Regex(""" · \p{L}{3} \d{1,2}, \d{1,2}:\d{2}[\s\u202F]?[AP]M$""")
+
+/** The routine this chat is a run of, or null for an ordinary chat. */
+val BotTask.routineName: String?
+    get() = if (routineRunId == null) null else displayTitle.replace(RUN_TIME, "")
+
+/**
+ * The bot's routine runs by routine, the latest run's routine first. A task
+ * carries its run's id but not its routine's, so the name tells them apart.
+ */
+fun Bot.routineRuns(): List<RoutineRuns> = tasks.orEmpty()
+    .filter { it.routineRunId != null }
+    .sortedByDescending { it.listStamp }
+    .groupBy { it.routineName.orEmpty() }
+    .map { (name, runs) -> RoutineRuns(name, runs) }
 
 /**
  * Preserve saved folder order. Threads inside a folder follow pin, then

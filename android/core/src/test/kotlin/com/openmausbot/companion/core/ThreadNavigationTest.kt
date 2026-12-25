@@ -45,7 +45,7 @@ class ThreadNavigationTest {
         assertEquals(listOf("a", "b"), grouped.threadGroups("  RESEARCH ").single().tasks.map { it.threadId })
         assertEquals(listOf("a"), grouped.threadGroups("reading").single().tasks.map { it.threadId })
         assertEquals(listOf("b"), grouped.threadGroups("finished").single().tasks.map { it.threadId })
-        assertEquals("Untitled thread", grouped.threadGroups("untitled").single().tasks.single().displayTitle)
+        assertEquals("Untitled chat", grouped.threadGroups("untitled").single().tasks.single().displayTitle)
         assertTrue(grouped.threadGroups("nothing").isEmpty())
     }
 
@@ -229,7 +229,7 @@ class ThreadNavigationTest {
         val legacy = bot.copy(unread = true, busy = true)
         val thread = legacy.threadGroups().single().tasks.single()
         assertEquals("current", thread.threadId)
-        assertEquals("Untitled thread", thread.displayTitle)
+        assertEquals("Untitled chat", thread.displayTitle)
         assertTrue(thread.demandsAttention())
         assertTrue(bot.copy(tasks = emptyList()).threadGroups().isEmpty())
         assertTrue(bot.copy(tasks = listOf(task("run").copy(routineRunId = "internal"))).threadGroups().isEmpty())
@@ -279,5 +279,20 @@ class ThreadNavigationTest {
         assertEquals(1, CompanionState(bots = listOf(bot.copy(unread = true))).unreadCount)
         assertEquals(1, CompanionState(bots = listOf(bot.copy(unread = true, tasks = listOf(task("a"))))).unreadCount)
         assertEquals(0, CompanionState(bots = listOf(bot.copy(unread = true, tasks = emptyList()))).unreadCount)
+    }
+
+    @Test
+    fun routineRunsAreGroupedByRoutineLatestFirst() {
+        fun run(id: String, title: String, at: Double) =
+            task(id).copy(title = title, createdAt = at, updatedAt = null, routineRunId = "run-$id")
+        val runs = bot.copy(tasks = listOf(
+            task("chat"),
+            run("old", "Free bump (Shop) · Dec 25, 2:32\u202FAM", 1.0),
+            run("news", "Morning news · Dec 25, 8:00 AM", 2.0),
+            run("new", "Free bump (Shop) · Dec 25, 6:02\u202FPM", 3.0),
+        )).routineRuns()
+        assertEquals(listOf("Free bump (Shop)", "Morning news"), runs.map { it.name })
+        assertEquals(listOf("new", "old"), runs.first().runs.map { it.threadId })
+        assertNull(task("chat").copy(title = "Lunch · Dec 25, 6:02 PM").routineName)
     }
 }

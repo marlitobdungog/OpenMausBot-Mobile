@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -343,7 +344,7 @@ internal fun notificationAuthorization(
 }
 
 @Composable
-private fun PairedScreen(
+internal fun PairedScreen(
     resolution: NotificationTapCoordinator.Resolution?,
     bondGeneration: Int,
     onCommit: (NotificationTapCoordinator.Resolution, CompanionNavigator) -> Unit,
@@ -360,20 +361,37 @@ private fun PairedScreen(
 
     BackHandler(enabled = navigator.canGoBack) { navigator.pop() }
 
+    val session = LocalCompanion.current.session
+    val connection by session.connection.collectAsState()
+    // A tab leaves the composition while a chat is open. Holding its state keeps
+    // the list where the reader left it: scroll, open sections, search.
+    val tabs = rememberSaveableStateHolder()
+    val tabKey = { name: String -> "$name:${connection?.id}" }
+
     when (val destination = navigator.current) {
-        Destination.Roster -> RosterScreen(navigator)
-        Destination.Settings -> SettingsScreen(
-            onBack = navigator::pop,
-            onOpenRoutines = { navigator.push(Destination.Routines) },
-            onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
-            onOpenVoice = { navigator.push(Destination.Voice) },
-        )
-        Destination.Routines -> TasksRoutinesScreen(
-            onBack = navigator::pop,
-            // A receipt's "Open task" pushes the chat above this screen, the way
-            // iOS appends it to the same navigation path.
-            onOpenChat = navigator::open,
-        )
+        is Destination.Tab -> TabScaffold(current = destination, onSelect = navigator::selectTab) {
+            when (destination) {
+                Destination.Roster -> tabs.SaveableStateProvider(tabKey("chats")) {
+                    RosterScreen(navigator)
+                }
+                Destination.Routines -> tabs.SaveableStateProvider(tabKey("routines")) {
+                    RoutinesScreen(
+                        onOpenSettings = { navigator.push(Destination.Settings) },
+                        // A receipt's "Open chat" pushes the chat above this screen, the way
+                        // iOS appends it to the same navigation path.
+                        onOpenChat = navigator::open,
+                    )
+                }
+                Destination.Tools -> tabs.SaveableStateProvider(tabKey("tools")) {
+                    ToolsScreen(
+                        onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
+                        onOpenVoice = { navigator.push(Destination.Voice) },
+                        onOpenSettings = { navigator.push(Destination.Settings) },
+                    )
+                }
+            }
+        }
+        Destination.Settings -> SettingsScreen(onBack = navigator::pop)
         Destination.ConnectedApps -> ConnectedAppsScreen(onBack = navigator::pop)
         Destination.Voice -> VoiceSettingsScreen(onBack = navigator::pop)
         // One branch for both shapes of chat address, so a notification's thread

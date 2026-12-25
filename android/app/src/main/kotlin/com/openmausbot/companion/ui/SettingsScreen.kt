@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Session
@@ -62,15 +61,12 @@ import kotlinx.coroutines.launch
  * optional. `SettingsView(onConnect:)` in `ios/App/SettingsView.swift` does the
  * same thing: someone who answered "Not now" can still get to notifications
  * without first entering the connection flow they just declined, and the parts
- * that need a pairing — routines, unpairing, the address — are simply not there
+ * that need a pairing — unpairing, the address — are simply not there
  * to be pressed.
  */
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenRoutines: (() -> Unit)? = null,
-    onOpenConnectedApps: (() -> Unit)? = null,
-    onOpenVoice: (() -> Unit)? = null,
     /** Offered instead of the computer's details when there is no pairing. */
     onConnect: (() -> Unit)? = null,
 ) {
@@ -234,35 +230,6 @@ fun SettingsScreen(
                 SettingsButton("Change activity detail") { choosingActivity = true }
                 SettingsButton("Quick replies") { editingQuickReplies = true }
                 Footnote(activityDetail.caption)
-            }
-
-            // Routine schedules live on the computer this phone is bound to.
-            // With no binding there is nothing to schedule against, so the row
-            // is absent rather than present and dead.
-            if (onOpenRoutines != null || onOpenConnectedApps != null || onOpenVoice != null) {
-                SettingsSection("Workspace") {
-                    onOpenRoutines?.let { openRoutines ->
-                        SettingsButton(
-                            text = "Threads & Routines",
-                            icon = R.drawable.ic_schedule,
-                            onClick = openRoutines,
-                        )
-                    }
-                    onOpenConnectedApps?.let { openConnectedApps ->
-                        SettingsButton(
-                            text = "Connected Apps",
-                            onClick = openConnectedApps,
-                        )
-                    }
-                    onOpenVoice?.let { openVoice ->
-                        SettingsButton(
-                            text = "Voice",
-                            icon = R.drawable.ic_phone,
-                            onClick = openVoice,
-                        )
-                    }
-                    Footnote(SettingsPolicy.WORKSPACE_FOOTER)
-                }
             }
 
             if (connection != null) {

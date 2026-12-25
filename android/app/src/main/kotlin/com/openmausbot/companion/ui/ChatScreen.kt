@@ -2,6 +2,8 @@ package com.openmausbot.companion.ui
 
 import android.view.KeyCharacterMap
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -25,8 +27,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,13 +44,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,8 +71,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
@@ -109,7 +110,9 @@ import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
+import com.openmausbot.companion.core.needsYou
 import com.openmausbot.companion.core.target
+import com.openmausbot.companion.core.withNews
 import com.openmausbot.companion.core.transcriptRows
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -127,9 +130,8 @@ import kotlinx.coroutines.withContext
  * re-derive anything from provider events, because the server already did that
  * and having two folds is how two clients start disagreeing.
  *
- * The chrome floats: back and the bot's computer on a strip that fades into the
- * transcript, the bot's face and name over it, and the composer below. Everything
- * else scrolls underneath, which is what makes the conversation the screen.
+ * One solid row on top says who this is and which of their chats is open, and
+ * opens the others. Everything between it and the composer is the conversation.
  */
 @Composable
 fun ChatScreen(
@@ -148,7 +150,9 @@ fun ChatScreen(
     onOpenChat: (Chat) -> Unit = {},
 ) {
     val session = LocalCompanion.current.session
-    val state by session.state.collectAsState()
+    val fleet by session.state.collectAsState()
+    val inbox by session.inbox.collectAsState()
+    val state = remember(fleet, inbox) { fleet.withNews(inbox) }
 
     // A notification tap at a cold start arrives before the fleet is hydrated,
     // and so does a navigation stack restored after the process was killed: wait
@@ -180,7 +184,7 @@ private fun OpeningThread(onBack: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackPill(unreadElsewhere = 0, onBack = onBack)
+            HeaderAction(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
         }
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -246,6 +250,8 @@ private fun LoadedChat(
             scope.launch { session.interrupt(target) }
         }
     }
+    val inbox by session.inbox.collectAsState()
+    var showingHistory by remember { mutableStateOf(false) }
     var showingTasks by remember { mutableStateOf(false) }
     var creatingThread by remember(chatId) { mutableStateOf(false) }
     // Saveable: the profile form is a form, and a rotation must not throw away
@@ -622,25 +628,10 @@ private fun LoadedChat(
                 (AttachmentPolicy.IMAGE_MIME_TYPES + AttachmentPolicy.DOCUMENT_MIME_TYPES).toTypedArray(),
                 )
             }
-            ChatActionId.NEW_TASK -> if (!creatingThread && TaskRules.canCreate(chat)) {
-                creatingThread = true
-                scope.launch {
-                    try {
-                        val created = when (chat) {
-                            is Chat.BotChat -> session.createTask(chat.bot, null)?.let(Chat::BotChat)
-                            is Chat.RoomChat -> if (chat.supportsTasks) session.createTask(chat.room, null)
-                                ?.let(Chat::RoomChat) else null
-                        }
-                        if (created == null) {
-                            attachmentError = session.actionError ?: "Couldn't create this thread. Try again."
-                            session.actionError = null
-                        } else onSelectTask(created.target)
-                    } finally {
-                        creatingThread = false
-                    }
-                }
+            ChatActionId.CALL -> {
+                focusManager.clearFocus()
+                showingCall = true
             }
-            ChatActionId.TASKS -> showingTasks = true
             ChatActionId.WATCH_COMPUTER -> {
                 // iOS stops on showingComputer; Android leaves ChatScreen when
                 // Computer is pushed, but stop here too so capture ends before
@@ -648,12 +639,38 @@ private fun LoadedChat(
                 dictation.stop()
                 if (bot != null) onOpenComputer(bot.id)
             }
+            ChatActionId.OVERVIEW -> if (bot != null) {
+                dictation.stop()
+                onOpenOverview(bot.id)
+            }
             ChatActionId.SETTINGS -> if (bot != null) showingProfile = true
             ChatActionId.SHARE_MARKDOWN -> share(scope, environment, threadId, ShareFormat.MARKDOWN)
             ChatActionId.SHARE_JSON -> share(scope, environment, threadId, ShareFormat.JSON)
             ChatActionId.INTERRUPT -> if (bot != null) scope.launch { session.interrupt(bot) }
         }
         Unit
+    }
+
+    val canStartChat = !creatingThread && ChatActions.canStartChat(chat, hasPendingApproval = pendingApproval)
+    fun startChat() {
+        if (!canStartChat) return
+        creatingThread = true
+        scope.launch {
+            try {
+                val created = when (chat) {
+                    is Chat.BotChat -> session.createTask(chat.bot, null)?.let(Chat::BotChat)
+                    is Chat.RoomChat -> session.createTask(chat.room, null)?.let(Chat::RoomChat)
+                }
+                if (created == null) {
+                    attachmentError = session.actionError ?: "Couldn't start a new chat. Try again."
+                    session.actionError = null
+                } else {
+                    onSelectTask(created.target)
+                }
+            } finally {
+                creatingThread = false
+            }
+        }
     }
 
     // A slash command that navigates clears the draft the way emptying the
@@ -775,8 +792,29 @@ private fun LoadedChat(
     BackHandler(enabled = !showingPlus && hudOpen) { closeHud() }
     BackHandler(enabled = !showingPlus && !hudOpen) { leaveToRoster() }
 
+    val needsYou = remember(state, inbox) { state.needsYou(inbox) }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            ChatHeader(
+                chat = chat,
+                face = remember(chat, rawTranscript) {
+                    MausState.forChat(chat, rawTranscript.lastOrNull())
+                },
+                elsewhere = remember(state, needsYou, chat) { ChatHistoryRules.elsewhere(chat, needsYou) },
+                canStartChat = canStartChat,
+                onBack = { leaveToRoster() },
+                onOpenHistory = {
+                    dictation.stop()
+                    focusManager.clearFocus()
+                    showingHistory = true
+                },
+                onStartChat = {
+                    dictation.stop()
+                    startChat()
+                },
+                onAction = onAction,
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -799,8 +837,7 @@ private fun LoadedChat(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        // Room for the floating face when scrolled to the top.
-                        top = HEADER_CLEARANCE,
+                        top = 12.dp,
                         bottom = 12.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -900,45 +937,6 @@ private fun LoadedChat(
                         }
                     }
                 }
-
-                ChatHeader(
-                    chat = chat,
-                    face = remember(chat, rawTranscript) {
-                        MausState.forChat(chat, rawTranscript.lastOrNull())
-                    },
-                    unreadElsewhere = remember(state, chat) {
-                        (state.unreadCount - if (chat.unread) 1 else 0).coerceAtLeast(0)
-                    },
-                    onBack = { leaveToRoster() },
-                    onOpenThreads = {
-                        dictation.stop()
-                        focusManager.clearFocus()
-                        showingTasks = true
-                    },
-                    onWatchComputer = {
-                        dictation.stop()
-                        if (bot != null) onOpenComputer(bot.id)
-                    },
-                    onCall = {
-                        focusManager.clearFocus()
-                        showingCall = true
-                    },
-                    // A bot's face and its name pill are both the door to its
-                    // profile; a room has no profile, so its pill opens the same
-                    // sheet the + does.
-                    onOpenProfile = {
-                        if (bot != null) {
-                            showingProfile = true
-                        } else {
-                            dictation.stop()
-                            focusManager.clearFocus()
-                            showingPlus = true
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .widthIn(max = CHAT_CONTENT_MAX_WIDTH),
-                )
             }
 
             Composer(
@@ -1034,14 +1032,35 @@ private fun LoadedChat(
 
         PlusSheet(
             open = showingPlus,
-            actions = remember(chat, pendingApproval, canAddAttachment) {
-                ChatActions.sheet(chat, hasPendingApproval = pendingApproval, canAddAttachment = canAddAttachment)
+            actions = remember(chat, canAddAttachment) {
+                ChatActions.sheet(chat, canAddAttachment = canAddAttachment)
             },
             onDismiss = { showingPlus = false },
             onAction = {
                 showingPlus = false
                 onAction(it)
             },
+        )
+    }
+
+    if (showingHistory && chat.supportsTasks) {
+        ChatHistorySheet(
+            chat = chat,
+            needsYou = needsYou,
+            canStartChat = canStartChat,
+            onSelect = { target ->
+                showingHistory = false
+                onSelectTask(target)
+            },
+            onOpenAll = {
+                showingHistory = false
+                showingTasks = true
+            },
+            onStartChat = {
+                showingHistory = false
+                startChat()
+            },
+            onDismiss = { showingHistory = false },
         )
     }
 
@@ -1106,186 +1125,99 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
     )
 }
 
-// The strip the top controls sit on, and the air the transcript needs below the
-// name pill before its first row.
-private val HEADER_BAR = 56.dp
-private val HEADER_SCRIM_FADE = 24.dp
-private val HEADER_CLEARANCE = 128.dp
-
 /**
- * Back on the left with the rest-of-app unread count, the bot's computer on the
- * right, and the bot itself between them over its name.
- *
- * The strip behind the two buttons is opaque and then fades out, so the
- * transcript slides under the chrome and disappears rather than stopping at a
- * line. The face and the name pill float below it on their own tiles.
+ * Who this is and which of their chats is open. The name is the door to the
+ * other chats, and carries a mark when one of those wants attention.
  */
 @Composable
 private fun ChatHeader(
     chat: Chat,
     face: MausState,
-    unreadElsewhere: Int,
+    elsewhere: RowMarks,
+    canStartChat: Boolean,
     onBack: () -> Unit,
-    onWatchComputer: () -> Unit,
-    onCall: () -> Unit,
-    onOpenProfile: () -> Unit,
-    onOpenThreads: () -> Unit,
-    modifier: Modifier = Modifier,
+    onOpenHistory: () -> Unit,
+    onStartChat: () -> Unit,
+    onAction: (ChatActionId) -> Unit,
 ) {
-    val surface = MaterialTheme.colorScheme.surface
-    Box(modifier = modifier.fillMaxWidth()) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HEADER_BAR + HEADER_SCRIM_FADE)
-                .drawWithCache {
-                    val solid = HEADER_BAR.toPx() / size.height
-                    val brush = Brush.verticalGradient(
-                        0f to surface,
-                        solid to surface,
-                        1f to Color.Transparent,
-                    )
-                    onDrawBehind { drawRect(brush) }
-                },
-        )
-
+    val menu = remember(chat) { ChatActions.menu(chat) }
+    var menuOpen by remember { mutableStateOf(false) }
+    Column {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
-            Spacer(Modifier.weight(1f))
-            // The computer is a bot idea; a room has none (§12). So is a call.
-            if (chat is Chat.BotChat) {
-                ChromeButton(
-                    painter = painterResource(R.drawable.ic_phone),
-                    contentDescription = "Call ${chat.name}",
-                    onClick = onCall,
-                )
-                Spacer(Modifier.size(8.dp))
-                ChromeButton(
-                    painter = painterResource(R.drawable.ic_display),
-                    contentDescription = "Watch ${chat.name}'s computer",
-                    onClick = onWatchComputer,
-                )
-            } else {
-                Spacer(Modifier.size(MIN_TOUCH_TARGET))
+            HeaderAction(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (chat.supportsTasks) {
+                            Modifier
+                                .clickable(role = Role.Button, onClickLabel = "Show other chats", onClick = onOpenHistory)
+                                .semantics(mergeDescendants = true) {
+                                    ChatListRules.spoken(elsewhere)?.let { stateDescription = "Other chats: $it" }
+                                }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChatAvatar(chat = chat, size = 40.dp, state = face)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ChatHistoryRules.isRoutineRun(chat)) {
+                            RoutineMark(Modifier.padding(end = 4.dp), contentDescription = "Routine")
+                        }
+                        Text(
+                            text = if (chat.supportsTasks) ChatHistoryRules.title(chat) else chat.subtitle,
+                            fontSize = 14.sp,
+                            color = secondaryTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (chat.supportsTasks) {
+                            Icon(Icons.Filled.KeyboardArrowDown, null, tint = secondaryTint, modifier = Modifier.size(18.dp))
+                            if (elsewhere.waiting) {
+                                WaitingMark(Modifier.padding(start = 4.dp), size = 14.dp)
+                            } else if (elsewhere.unread) {
+                                UnreadDot(Modifier.padding(start = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            if (chat.supportsTasks) {
+                IconButton(onClick = onStartChat, enabled = canStartChat) {
+                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = "New chat", modifier = Modifier.size(22.dp))
+                }
+            }
+            if (menu.isNotEmpty()) {
+                Box {
+                    HeaderAction(Icons.Filled.MoreVert, "Options for ${chat.name}") { menuOpen = true }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        menu.forEach { action ->
+                            DropdownMenuItem(
+                                text = { Text(action.title) },
+                                leadingIcon = { ChatActionIcon(action.id, MaterialTheme.colorScheme.onSurface) },
+                                onClick = {
+                                    menuOpen = false
+                                    onAction(action.id)
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ChatAvatar(
-                chat = chat,
-                size = 60.dp,
-                state = face,
-                modifier = if (chat is Chat.BotChat) {
-                    Modifier
-                        .clickable(role = Role.Button, onClick = onOpenProfile)
-                        .semantics { contentDescription = "Open ${chat.name} settings" }
-                } else {
-                    Modifier
-                },
-            )
-            NamePill(chat = chat, onOpen = if (chat.supportsTasks) onOpenThreads else onOpenProfile)
-        }
-    }
-}
-
-/** Leaving, with what is unread everywhere else — the badge Messages puts there. */
-@Composable
-private fun BackPill(unreadElsewhere: Int, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .chromeCapsule()
-            .clip(CircleShape)
-            .heightIn(min = MIN_TOUCH_TARGET)
-            .clickable(role = Role.Button, onClick = onBack)
-            .padding(
-                start = 14.dp,
-                end = if (unreadElsewhere > 0) 10.dp else 14.dp,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
-            modifier = Modifier.size(20.dp),
-        )
-        if (unreadElsewhere > 0) {
-            Text(
-                text = "$unreadElsewhere",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
-                    .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/**
- * The bot's name over its job, and the door to its profile — "who this is", as
- * The conversation title opens thread navigation; the avatar opens settings.
- */
-@Composable
-private fun NamePill(chat: Chat, onOpen: () -> Unit) {
-    val hasThreads = chat.supportsTasks
-    Row(
-        modifier = Modifier
-            .chromeCapsule()
-            .clip(CircleShape)
-            .heightIn(min = MIN_TOUCH_TARGET)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = if (hasThreads) {
-                    "Switch thread"
-                } else {
-                    "Open ${chat.name} chat options"
-                },
-                onClick = onOpen,
-            )
-            .padding(start = 14.dp, end = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = chat.name,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        val subtitle = if (hasThreads) chat.threadTitle else chat.subtitle
-        if (subtitle.isNotEmpty()) {
-            Text(
-                text = subtitle,
-                fontSize = 13.sp,
-                color = secondaryTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        Icon(
-            imageVector = if (hasThreads) Icons.Filled.ArrowDropDown else Icons.Filled.MoreVert,
-            contentDescription = null,
-            tint = secondaryTint,
-            modifier = Modifier.size(16.dp),
-        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -1421,10 +1353,10 @@ private fun ChatActionIcon(id: ChatActionId, tint: Color) {
             Icon(painterResource(R.drawable.ic_photo), null, tint = tint, modifier = modifier)
         ChatActionId.FILES ->
             Icon(painterResource(R.drawable.ic_attach_file), null, tint = tint, modifier = modifier)
-        ChatActionId.NEW_TASK ->
-            Icon(Icons.Filled.Add, null, tint = tint, modifier = modifier)
-        ChatActionId.TASKS ->
-            Icon(Icons.AutoMirrored.Filled.List, null, tint = tint, modifier = modifier)
+        ChatActionId.CALL ->
+            Icon(painterResource(R.drawable.ic_phone), null, tint = tint, modifier = modifier)
+        ChatActionId.OVERVIEW ->
+            Icon(Icons.Filled.Info, null, tint = tint, modifier = modifier)
         ChatActionId.WATCH_COMPUTER ->
             Icon(painterResource(R.drawable.ic_display), null, tint = tint, modifier = modifier)
         ChatActionId.SETTINGS ->

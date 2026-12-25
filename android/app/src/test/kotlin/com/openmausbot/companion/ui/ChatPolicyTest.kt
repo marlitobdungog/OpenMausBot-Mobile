@@ -3,7 +3,6 @@ package com.openmausbot.companion.ui
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
-import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.GroupResponder
@@ -304,27 +303,6 @@ class SearchPolicyTest {
         assertEquals(2, SearchPolicy.MIN_LENGTH)
     }
 
-    @Test
-    fun `local filtering looks at name, role chip and preview`() {
-        val summary = summary(name = "Scout", title = "research", preview = "found the invoice")
-        assertTrue(SearchPolicy.matches(summary, "sco"))
-        assertTrue(SearchPolicy.matches(summary, "RESEARCH"))
-        assertTrue(SearchPolicy.matches(summary, "invoice"))
-        assertFalse(SearchPolicy.matches(summary, "zebra"))
-    }
-
-    @Test
-    fun `an empty query keeps everything`() {
-        val all = listOf(summary("Scout", "research", "x"), summary("Ada", "builds", "y"))
-        assertEquals(all, SearchPolicy.filter(all, ""))
-    }
-
-    private fun summary(name: String, title: String, preview: String) = ChatSummary(
-        chat = Chat.BotChat(bot(name = name, title = title)),
-        preview = preview,
-        lastActivity = 0.0,
-        pinned = false,
-    )
 }
 
 class ApprovalChoicesTest {

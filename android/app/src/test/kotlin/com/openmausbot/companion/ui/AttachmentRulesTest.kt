@@ -146,9 +146,9 @@ class AttachmentRulesTest {
 
     @Test
     fun `the sheet greys the attachment rows at the cap`() {
-        val actions = ChatActions.sheet(com.openmausbot.companion.core.Chat.BotChat(bot()), hasPendingApproval = false, canAddAttachment = false)
+        val actions = ChatActions.sheet(com.openmausbot.companion.core.Chat.BotChat(bot()), canAddAttachment = false)
         assertFalse(actions.single { it.id == ChatActionId.PHOTOS }.enabled)
         assertFalse(actions.single { it.id == ChatActionId.FILES }.enabled)
-        assertTrue(actions.single { it.id == ChatActionId.TASKS }.enabled)
+        assertTrue(actions.single { it.id == ChatActionId.SHARE_MARKDOWN }.enabled)
     }
 }

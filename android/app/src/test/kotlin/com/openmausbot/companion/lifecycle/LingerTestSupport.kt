@@ -1,10 +1,12 @@
 package com.openmausbot.companion.lifecycle
 
+import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ConnectionStore
 import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.InMemoryOnboardingStore
+import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.ModelSelection
 import com.openmausbot.companion.core.NotificationFrame
 import com.openmausbot.companion.core.NotificationSink
@@ -180,6 +182,7 @@ internal fun TestScope.session(
     connections: ConnectionStore = store(TEST_CONNECTION),
     tokenStore: TokenStore = tokens(TokenStore.ReadResult.Found("device-token")),
     hydrate: suspend () -> Fleet = { Fleet(emptyList(), emptyList()) },
+    inbox: suspend () -> InboxView = { throw APIError.Status(404, "no inbox") },
 ): Session = Session(
     scope = backgroundScope,
     connectionStore = connections,
@@ -189,6 +192,7 @@ internal fun TestScope.session(
     notificationSink = sink,
     eventsFn = { _, since, screens -> stream.open(since, screens) },
     hydrateFn = { _, _ -> hydrate() },
+    inboxFn = { inbox() },
 )
 
 /** The installed coordinator plus the handles the linger tests assert against. */

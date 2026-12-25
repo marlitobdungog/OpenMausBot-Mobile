@@ -13,8 +13,9 @@ enum class ActivityDetail(val wireValue: String, val label: String, val caption:
     ;
 
     companion object {
+        /** Until the person picks one, steps stay folded: a long run would bury the answer. */
         fun fromWire(value: String?): ActivityDetail =
-            entries.firstOrNull { it.wireValue == value } ?: FULL
+            entries.firstOrNull { it.wireValue == value } ?: REDUCED
     }
 }
 
@@ -58,7 +59,7 @@ data class QuickReply(
     }
 }
 
-/** A transcript item: one message, consecutive activity, or completed narration. */
+/** A transcript item: one message, consecutive steps, or a completed turn's work. */
 sealed interface TranscriptRow {
     val head: Message
     val id: String
@@ -94,7 +95,7 @@ sealed interface TranscriptRow {
 
     data class AssistantTurn(val turnId: String, val items: List<Message>, val elapsed: Double) : TranscriptRow {
         init {
-            require(items.isNotEmpty()) { "A turn fold must contain narration." }
+            require(items.isNotEmpty()) { "A turn fold must contain its work." }
         }
 
         override val head: Message get() = items.first()
@@ -144,6 +145,8 @@ internal fun previewText(message: Message): String = when (message.kind) {
     Message.Kind.SCREEN -> "Screenshot"
     Message.Kind.DIGEST -> ""
     Message.Kind.COMPACTION -> message.compaction?.chipText ?: message.text.orEmpty()
+    Message.Kind.SECRET -> message.secret?.label ?: message.text.orEmpty()
+    Message.Kind.SIGNIN -> message.signIn?.let { it.instruction ?: it.site } ?: message.text.orEmpty()
     Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 
@@ -158,9 +161,19 @@ fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
     else -> false
 }
 
+/** What the harness itself says in an activity line. These are messages to the person, not steps. */
+private val HARNESS_LINES = listOf("notice:", "recovery:", "stopped:", "error:")
+
+/** A step the bot took that did not fail. Links to other chats and harness lines are not steps. */
+private fun isFoldableStep(message: Message): Boolean =
+    message.kind == Message.Kind.ACTIVITY && message.tool?.ok != false &&
+        message.threadRef == null && message.comm == null &&
+        HARNESS_LINES.none { message.tool?.name.orEmpty().startsWith(it) }
+
 /**
- * Fold a transcript to the selected activity detail. Failed steps are never folded in reduced
- * mode; hidden mode intentionally removes all activity, including failures.
+ * Fold a transcript to the selected activity detail. In reduced mode a finished turn keeps its
+ * steps and narration behind one line, and steps outside one fold into runs; failed steps are
+ * never folded. Hidden mode intentionally removes all activity, including failures.
  */
 fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<TranscriptRow> {
     // Only a server completion marker makes narration foldable. Legacy and
@@ -173,8 +186,9 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
     for (message in messages) {
         if (message.role == Message.Role.USER) lastUserAt = message.at
         val turnId = message.turnId?.takeIf { it.isNotEmpty() } ?: continue
-        if (message.role != Message.Role.BOT || message.kind != Message.Kind.TEXT) continue
-        if (message.turnTerminal == true) {
+        val step = detail == ActivityDetail.REDUCED && isFoldableStep(message)
+        if (message.role != Message.Role.BOT || (message.kind != Message.Kind.TEXT && !step)) continue
+        if (message.turnTerminal == true && !step) {
             val items = narration.remove(turnId)?.takeIf { it.isNotEmpty() } ?: continue
             folds[items.first().id] = TranscriptRow.AssistantTurn(
                 turnId, items.toList(), (message.at - (startedAt[turnId] ?: items.first().at)).coerceAtLeast(0.0),
@@ -203,14 +217,13 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
                 flush()
                 add(turn)
             } else if (message.id in hiddenIds || (detail == ActivityDetail.HIDDEN && isActivityReceipt(message))) {
-                // The reversible turn fold owns narration; Hidden owns tools.
-            } else if (detail != ActivityDetail.REDUCED || message.kind != Message.Kind.ACTIVITY) {
-                flush()
-                add(TranscriptRow.Single(message))
-            } else if (message.tool?.ok == false) {
+                // The reversible turn fold owns its work; Hidden owns tools.
+            } else if (detail != ActivityDetail.REDUCED || !isFoldableStep(message)) {
                 flush()
                 add(TranscriptRow.Single(message))
             } else {
+                // In a group, one line never mixes two bots' steps.
+                if (run.isNotEmpty() && run.last().from?.botId != message.from?.botId) flush()
                 run += message
             }
         }

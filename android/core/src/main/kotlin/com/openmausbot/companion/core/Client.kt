@@ -226,6 +226,36 @@ class CompanionClient(
         ),
     )
 
+    /** Everything waiting on the person across every chat. Older computers answer 404. */
+    suspend fun inbox(): InboxView = send(makeRequest("GET", "/api/inbox"))
+
+    /** The value goes only into this request: it is never logged, stored or shown again. */
+    suspend fun saveSecret(botId: String, threadId: String, messageId: String, value: String) =
+        answerRequestCard(botId, "secret-cards", messageId, "save", threadId, "value" to value)
+
+    suspend fun dismissSecret(botId: String, threadId: String, messageId: String) =
+        answerRequestCard(botId, "secret-cards", messageId, "dismiss", threadId)
+
+    /** Asks the bot to carry on after an answer it could not continue from. */
+    suspend fun resumeSecret(botId: String, threadId: String, messageId: String) =
+        answerRequestCard(botId, "secret-cards", messageId, "resume", threadId)
+
+    suspend fun answerSignIn(botId: String, threadId: String, messageId: String, done: Boolean) =
+        answerRequestCard(botId, "sign-in-cards", messageId, if (done) "done" else "cancel", threadId)
+
+    private suspend fun answerRequestCard(
+        botId: String,
+        cards: String,
+        messageId: String,
+        action: String,
+        threadId: String,
+        vararg fields: Pair<String, String?>,
+    ) = sendUnit(makeRequest(
+        "POST",
+        "/api/bots/${segment(botId)}/$cards/${segment(messageId)}/$action",
+        body = jsonBody("threadId" to threadId, *fields),
+    ))
+
     suspend fun search(query: String, limit: Int = 40): List<SearchHit> = send<SearchResponse>(
         makeRequest("GET", "/api/search", listOf("q" to query, "limit" to limit.toString())),
     ).hits

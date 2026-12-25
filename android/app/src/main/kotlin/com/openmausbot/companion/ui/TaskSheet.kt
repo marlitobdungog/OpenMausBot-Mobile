@@ -1,7 +1,9 @@
 package com.openmausbot.companion.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,15 +15,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,18 +38,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.RoutineRuns
 import com.openmausbot.companion.core.Session
 import kotlinx.coroutines.launch
 import com.openmausbot.companion.core.ChatTarget
@@ -50,6 +64,7 @@ import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.BotThreadGroup
 import com.openmausbot.companion.core.isSnoozed
+import com.openmausbot.companion.core.routineRuns
 import com.openmausbot.companion.core.threadGroups
 import com.openmausbot.companion.core.isArchived
 
@@ -57,8 +72,8 @@ import com.openmausbot.companion.core.isArchived
  * Separate contexts for an agent or channel — the port of
  * `ios/App/TaskManagerView.swift`.
  *
- * A compact dialog rather than a screen, because tasks are conversation
- * navigation, not host configuration.
+ * A sheet rather than a screen, because chats are navigation, not host
+ * configuration.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,21 +110,22 @@ fun TaskSheet(
     // below, so a task that started working over SSE still gates the dialog.
     var pendingSnooze by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun failed() {
-        error = session.actionError ?: "Couldn't update this thread. Try again."
+        error = session.actionError ?: "Couldn't update this chat. Try again."
         session.actionError = null
     }
 
     // The person's own filing folds to the sheet's tail, out of the folders:
     // an archived thread that starts demanding attention is back above.
-    val (groups, archived) = when (current) {
+    val (allGroups, allArchived) = when (current) {
         is Chat.BotChat -> {
             val all = current.bot.threadGroups(
                 includingClosed = true,
                 queuedThreadIds = state.queuedThreadIds,
-            )
+            ).map { group -> group.copy(tasks = group.tasks.filter { it.routineRunId == null }) }
             val folded = all.flatMap { it.tasks }.filter {
                 it.pinned != true &&
                     it.isArchived &&
@@ -123,6 +139,29 @@ fun TaskSheet(
             } to folded
         }
         is Chat.RoomChat -> listOf(BotThreadGroup(null, TaskRules.tasks(current))) to emptyList()
+    }
+
+    // Typing looks through everything, put-away chats included.
+    val wanted = query.trim()
+    fun matching(tasks: List<BotTask>) =
+        if (wanted.isEmpty()) tasks else tasks.filter { ChatHistoryRules.title(current, it).contains(wanted, ignoreCase = true) }
+    val groups = allGroups.mapNotNull { group -> group.copy(tasks = matching(group.tasks)).takeIf { it.tasks.isNotEmpty() } }
+    val archived = matching(allArchived)
+    val routines = (current as? Chat.BotChat)?.bot?.routineRuns().orEmpty()
+        .filter { it.name.contains(wanted, ignoreCase = true) }
+    var openRoutines by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
+    fun switchTo(task: BotTask) {
+        saving = true
+        error = null
+        scope.launch {
+            val selected = switchTask(session, task, current)
+            saving = false
+            if (selected == null) failed() else {
+                onSelectTask(selected.target)
+                onDismiss()
+            }
+        }
     }
 
     val pinHandler: (BotTask) -> Unit = { task ->
@@ -151,172 +190,162 @@ fun TaskSheet(
     // snoozing offer must notice without waiting for the next snapshot.
     val now = rememberSnoozeNow(groups.flatMap { it.tasks })
 
-    BasicAlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = true),
+    val busy by rememberUpdatedState(saving)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // A change on its way keeps the sheet, so its answer has somewhere to land.
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { it != SheetValue.Hidden || !busy },
+        ),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${current.name}'s threads",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "New thread",
-                        tint = if (TaskRules.canCreate(current)) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            secondaryTint.copy(alpha = 0.4f)
+            Text(
+                text = "${current.name}'s chats",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = "New chat",
+                tint = if (TaskRules.canCreate(current)) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    secondaryTint.copy(alpha = 0.4f)
+                },
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(enabled = !saving && TaskRules.canCreate(current)) {
+                        saving = true
+                        error = null
+                        scope.launch {
+                            val created = createTask(session, current, null)
+                            saving = false
+                            if (created == null) failed() else {
+                                onSelectTask(created.target)
+                                onDismiss()
+                            }
+                        }
+                    }
+                    .padding(12.dp),
+            )
+        }
+
+        SearchField(
+            query = query,
+            placeholder = "Search chats",
+            onQuery = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        }
+
+        if (groups.isEmpty() && archived.isEmpty() && routines.isEmpty()) {
+            Text(
+                "No chat matches “$wanted”.",
+                color = secondaryTint,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+        }
+        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            groups.forEach { group ->
+                group.project?.let { project ->
+                    item(key = group.id) {
+                        Text(
+                            "${project.emoji ?: "📁"} ${project.name}", color = secondaryTint,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                items(group.tasks, key = { it.threadId }) { task ->
+                    TaskRow(
+                        task = task,
+                        chat = current,
+                        enabled = !saving,
+                        now = now,
+                        queued = task.threadId in state.queuedThreadIds,
+                        onSwitch = { switchTo(task) },
+                        onRename = {
+                            title = task.title
+                            error = null
+                            renaming = task
                         },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clickable(enabled = !saving && TaskRules.canCreate(current)) {
-                                saving = true
-                                error = null
-                                scope.launch {
-                                    val created = createTask(session, current, null)
-                                    saving = false
-                                    if (created == null) failed() else {
-                                        onSelectTask(created.target)
-                                        onDismiss()
-                                    }
-                                }
-                            }
-                            .padding(12.dp),
+                        onSnooze = if (current is Chat.BotChat) {
+                            { error = null; pendingSnooze = task.threadId }
+                        } else {
+                            null
+                        },
+                        onDelete = { error = null; pendingDelete = task },
+                        onArchive = (current as? Chat.BotChat)?.let { archiveHandler },
+                        onPin = pinHandler,
                     )
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ChatAvatar(chat = current, size = 48.dp, state = MausState.IDLE, animated = false)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(current.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(TaskRules.subtitle(current), fontSize = 14.sp, color = secondaryTint)
-                    }
+            }
+            if (routines.isNotEmpty()) {
+                item(key = "routines") {
+                    Text(
+                        "Routines",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondaryTint,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
                 }
-                Text(
-                    text = TaskRules.CONTEXT_FOOTER,
-                    fontSize = 13.sp,
-                    color = secondaryTint,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                )
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                }
-
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    groups.forEach { group ->
-                        group.project?.let { project ->
-                            item(key = group.id) {
-                                Text(
-                                    "${project.emoji ?: "📁"} ${project.name}", color = secondaryTint,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                )
-                            }
+                routines.forEach { routine ->
+                    val open = routine.name in openRoutines
+                    item(key = "routine:${routine.name}") {
+                        RoutineRow(routine, open) {
+                            openRoutines = if (open) openRoutines - routine.name else openRoutines + routine.name
                         }
-                        items(group.tasks, key = { it.threadId }) { task ->
-                            TaskRow(
-                                task = task,
-                                chat = current,
+                    }
+                    if (open) {
+                        items(routine.runs, key = { it.threadId }) { run ->
+                            RoutineRunRow(
+                                run = run,
+                                current = run.threadId == current.threadId,
                                 enabled = !saving,
-                                now = now,
-                                queued = task.threadId in state.queuedThreadIds,
-                                onSwitch = {
-                                    saving = true
-                                    error = null
-                                    scope.launch {
-                                        val selected = switchTask(session, task, current)
-                                        saving = false
-                                        if (selected == null) failed() else {
-                                            onSelectTask(selected.target)
-                                            onDismiss()
-                                        }
-                                    }
-                                },
-                                onRename = {
-                                    title = task.title
-                                    error = null
-                                    renaming = task
-                                },
-                                onSnooze = if (current is Chat.BotChat) {
-                                    { error = null; pendingSnooze = task.threadId }
-                                } else {
-                                    null
-                                },
-                                onDelete = { error = null; pendingDelete = task },
-                                onArchive = (current as? Chat.BotChat)?.let { archiveHandler },
-                                onPin = pinHandler,
-                            )
-                        }
-                    }
-                    if (archived.isNotEmpty()) {
-                        item(key = "archived") {
-                            Text(
-                                "Archived",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = secondaryTint,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        }
-                        items(archived, key = { it.threadId }) { task ->
-                            TaskRow(
-                                task = task,
-                                chat = current,
-                                enabled = !saving,
-                                now = now,
-                                queued = task.threadId in state.queuedThreadIds,
-                                onSwitch = {
-                                    saving = true
-                                    error = null
-                                    scope.launch {
-                                        val selected = switchTask(session, task, current)
-                                        saving = false
-                                        if (selected == null) failed() else {
-                                            onSelectTask(selected.target)
-                                            onDismiss()
-                                        }
-                                    }
-                                },
-                                onRename = {
-                                    title = task.title
-                                    error = null
-                                    renaming = task
-                                },
-                                onSnooze = null,
-                                onDelete = { error = null; pendingDelete = task },
-                                onArchive = (current as? Chat.BotChat)?.let { archiveHandler },
-                                onPin = pinHandler,
+                                onClick = { if (run.threadId == current.threadId) onDismiss() else switchTo(run) },
                             )
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Done") }
+            }
+            if (archived.isNotEmpty()) {
+                item(key = "archived") {
+                    Text(
+                        "Archived",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondaryTint,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+                items(archived, key = { it.threadId }) { task ->
+                    TaskRow(
+                        task = task,
+                        chat = current,
+                        enabled = !saving,
+                        now = now,
+                        queued = task.threadId in state.queuedThreadIds,
+                        onSwitch = { switchTo(task) },
+                        onRename = {
+                            title = task.title
+                            error = null
+                            renaming = task
+                        },
+                        onSnooze = null,
+                        onDelete = { error = null; pendingDelete = task },
+                        onArchive = (current as? Chat.BotChat)?.let { archiveHandler },
+                        onPin = pinHandler,
+                    )
                 }
             }
         }
@@ -324,7 +353,7 @@ fun TaskSheet(
 
     renaming?.let { task ->
         TaskTitleDialog(
-            heading = "Rename thread",
+            heading = "Rename chat",
             label = "Title",
             title = title,
             onTitleChange = { title = it },
@@ -388,7 +417,7 @@ fun TaskSheet(
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     if (working) {
-                        Text("Stop this thread before snoozing it.", color = secondaryTint)
+                        Text("Stop this chat before snoozing it.", color = secondaryTint)
                     } else {
                         SnoozeRules.presets.forEach { preset ->
                             TextButton(
@@ -478,66 +507,109 @@ private fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BotThreadRow(task, selected = current, modifier = Modifier.weight(1f), now = now, queued = queued)
-
-        val pinLabel = if (task.pinned == true) "Unpin" else "Pin"
-        Text(
-            text = pinLabel,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) secondaryTint else secondaryTint.copy(alpha = 0.4f),
-            modifier = Modifier
-                .clickable(enabled = enabled) { onPin(task) }
-                .semantics { contentDescription = "$pinLabel ${TaskRules.title(task)}" }
-                .padding(horizontal = 8.dp),
+        BotThreadRow(
+            task,
+            selected = current,
+            modifier = Modifier.weight(1f),
+            now = now,
+            queued = queued,
+            title = ChatHistoryRules.title(chat, task),
         )
+        TaskMenu(
+            title = TaskRules.title(task),
+            actions = buildList {
+                add(TaskAction(if (task.pinned == true) "Unpin" else "Pin", enabled) { onPin(task) })
+                add(TaskAction("Rename", enabled && TaskRules.canRename(chat), onClick = onRename))
+                onSnooze?.let { add(TaskAction("Snooze", enabled && !TaskRules.isWorking(task), onClick = it)) }
+                onArchive?.let { archive ->
+                    add(TaskAction(if (task.isArchived) "Unarchive" else "Archive", canArchive) { archive(task) })
+                }
+                add(TaskAction("Delete", canDelete, destructive = true, onClick = onDelete))
+            },
+        )
+    }
+}
 
-        if (onArchive != null) {
-            val label = if (task.isArchived) "Unarchive" else "Archive"
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (canArchive) secondaryTint else secondaryTint.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .clickable(enabled = canArchive) { onArchive(task) }
-                    .semantics { contentDescription = "$label ${TaskRules.title(task)}" }
-                    .padding(horizontal = 8.dp),
-            )
+/** A routine and how many of its runs can be looked at; tapping lists them. */
+@Composable
+private fun RoutineRow(routine: RoutineRuns, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = if (open) "Hide runs" else "Show runs", onClick = onToggle)
+            .semantics(mergeDescendants = true) { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RoutineMark()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(routine.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (routine.runs.size == 1) "1 run" else "${routine.runs.size} runs", fontSize = 13.sp, color = secondaryTint)
         }
-
         Icon(
-            imageVector = Icons.Filled.Edit,
-            contentDescription = "Rename ${TaskRules.title(task)}",
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
             tint = secondaryTint,
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(enabled = enabled && TaskRules.canRename(chat), onClick = onRename)
-                .padding(14.dp),
         )
+    }
+}
 
-        if (onSnooze != null) {
-            Icon(
-                imageVector = Icons.Filled.Notifications,
-                contentDescription = "Snooze ${TaskRules.title(task)}",
-                tint = if (enabled && !TaskRules.isWorking(task)) secondaryTint
-                else secondaryTint.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable(enabled = enabled && !TaskRules.isWorking(task), onClick = onSnooze)
-                    .padding(14.dp),
-            )
+/** One run, told from the others by when it started. */
+@Composable
+private fun RoutineRunRow(run: BotTask, current: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val started = DateUtils.formatDateTime(
+        LocalContext.current,
+        run.createdAt.toLong(),
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { selected = current }
+            .heightIn(min = 48.dp)
+            .padding(start = 44.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            started,
+            fontSize = 15.sp,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        run.runtimeLabel()?.let { Text(it, fontSize = 13.sp, color = secondaryTint) }
+    }
+}
+
+private class TaskAction(
+    val label: String,
+    val enabled: Boolean,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** Everything a chat can have done to it, behind one button so the title has the row. */
+@Composable
+private fun TaskMenu(title: String, actions: List<TaskAction>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        HeaderAction(Icons.Filled.MoreVert, "Options for $title") { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { action ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            action.label,
+                            color = if (action.destructive && action.enabled) MaterialTheme.colorScheme.error else Color.Unspecified,
+                        )
+                    },
+                    enabled = action.enabled,
+                    onClick = { open = false; action.onClick() },
+                )
+            }
         }
-
-        Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = "Delete ${TaskRules.title(task)}",
-            tint = if (canDelete) MaterialTheme.colorScheme.error else secondaryTint.copy(alpha = 0.4f),
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(enabled = canDelete, onClick = onDelete)
-                .padding(14.dp),
-        )
     }
 }
 
@@ -547,7 +619,7 @@ private suspend fun createTask(session: Session, chat: Chat, title: String?): Ch
         is Chat.RoomChat -> session.createTask(chat.room, title)?.let(Chat::RoomChat)
     }
 
-private suspend fun switchTask(session: Session, task: BotTask, chat: Chat): Chat? =
+internal suspend fun switchTask(session: Session, task: BotTask, chat: Chat): Chat? =
     when (chat) {
         is Chat.BotChat -> session.state.value.bots.firstOrNull { it.id == chat.id }
             ?.forTask(task.threadId)?.let(Chat::BotChat)

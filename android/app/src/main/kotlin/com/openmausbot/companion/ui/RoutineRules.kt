@@ -54,35 +54,24 @@ object RoutineRules {
     /** `Date().addingTimeInterval(3_600)` — the default one-time instant. */
     const val ONCE_DEFAULT_OFFSET_MILLIS: Long = 3_600_000L
 
-    const val HEADER_TASK: String = "Thread = one conversation and result"
-    const val HEADER_ROUTINE: String = "Routine = scheduled work with one results thread"
-
-    const val HEADER_FOOTER: String =
-        "No cron syntax. Every run uses the agent's existing model, tools, permissions, " +
-            "computer, and connected apps. Times follow the paired computer's local timezone."
-
     const val NO_ROUTINES_TITLE: String = "No routines"
-    const val NO_ROUTINES_DESCRIPTION: String = "Schedule recurring or one-time agent work."
+    const val NO_ROUTINES_DESCRIPTION: String = "Tap + to have a bot do something on a schedule."
     const val NO_RECEIPTS: String =
         "Completed, waiting, failed, and manually started runs appear here."
 
-    const val WEBHOOKS_LABEL: String = "Computer only"
-    const val WEBHOOKS_FOOTER: String =
-        "Creating or rotating a webhook changes an internet-reachable trigger and signing " +
-            "secret, so webhook management remains on the paired computer. Webhook run " +
-            "receipts still appear above."
+    const val WEBHOOKS_NOTE: String = "Webhooks are set up on your computer. Their runs show here too."
 
     const val DELETE_MESSAGE: String = "Past run receipts remain available."
     const val DELETED_AGENT: String = "Deleted agent"
-    const val WAITING_ON_YOU: String = "This thread is waiting for your answer."
+    const val WAITING_ON_YOU: String = "This chat is waiting for your answer."
     const val UNSUPPORTED_SCHEDULE_ERROR: String =
         "Choose a supported schedule before saving this routine."
 
     const val SCHEDULE_FOOTER: String =
-        "Each occurrence starts with fresh context. Results collect in one thread, " +
+        "Each occurrence starts with fresh context. Results collect in one chat, " +
             "and full run logs remain available. No cron syntax is used."
     const val INTERVAL_SCHEDULE_FOOTER: String =
-        "Each occurrence starts with fresh context. Results collect in one thread, " +
+        "Each occurrence starts with fresh context. Results collect in one chat, " +
             "and full run logs remain available. If the previous run is still active, " +
             "the next occurrence is skipped instead of queued."
     const val UNKNOWN_SCHEDULE_NOTE: String =
@@ -105,6 +94,50 @@ object RoutineRules {
     /** Soonest first; a routine with no next run sorts last. */
     fun sorted(routines: List<Routine>): List<Routine> =
         routines.sortedBy { it.nextRunAt ?: Double.MAX_VALUE }
+
+    /** The three things a person wants from the list, in the order they need them. */
+    data class Groups(val problems: List<Problem>, val comingUp: List<Routine>, val off: List<Routine>)
+
+    data class Problem(val routine: Routine, val run: RoutineRun)
+
+    /**
+     * A routine is a problem while its *latest* finished run failed or was
+     * missed; one that has succeeded since is back among the rest.
+     */
+    fun groups(routines: List<Routine>, runs: List<RoutineRun>): Groups {
+        val latest = runs
+            .filter { runStatus(it.status) in SETTLED }
+            .groupBy(RoutineRun::routineId)
+            .mapValues { (_, all) -> all.maxBy(RoutineRun::scheduledFor) }
+        val (failed, fine) = sorted(routines).partition { routine ->
+            latest[routine.id]?.let { runStatus(it.status) } == RunStatus.FAILED
+        }
+        val (on, off) = fine.partition(Routine::enabled)
+        return Groups(failed.map { Problem(it, latest.getValue(it.id)) }, on, off)
+    }
+
+    private val SETTLED = setOf(RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED)
+
+    /** What went wrong, in one line. */
+    fun problem(
+        run: RoutineRun,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val at = RelativeStamp.near(run.scheduledFor, nowMillis, zone, locale)
+        val reason = run.error?.trim()?.lineSequence()?.firstOrNull()?.takeIf(String::isNotEmpty)
+        val what = if (run.status == "missed") "Missed" else "Failed"
+        return if (reason == null) "$what $at" else "$what $at: $reason"
+    }
+
+    /** "Next run today 9:00 AM", or nothing when the computer has not said. */
+    fun nextRun(
+        routine: Routine,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String? = routine.nextRunAt?.let { "Next run ${RelativeStamp.near(it, nowMillis, zone, locale)}" }
 
     /** Newest scheduled instant first, and only the last [RECEIPT_LIMIT]. */
     fun receipts(runs: List<RoutineRun>): List<RoutineRun> =
@@ -150,16 +183,16 @@ object RoutineRules {
         return "$dayText at ${schedule.time ?: "—"}"
     }
 
-    /** `"\(bot?.name ?? "Deleted agent") · \(schedule.summary) · \(runLocation.label)"`. */
+    /** Whose it is and when it runs; where it runs only when that is not the usual place. */
     fun routineSubtitle(
         routine: Routine,
         botName: String?,
         zone: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault(),
-    ): String = listOf(
+    ): String = listOfNotNull(
         botName ?: DELETED_AGENT,
         scheduleSummary(routine.schedule, zone, locale),
-        locationLabel(routine.runLocation),
+        locationLabel(routine.runLocation).takeIf { routine.runLocation != RoutineRunLocation.MAUS },
     ).joinToString(" · ")
 
     fun runSubtitle(

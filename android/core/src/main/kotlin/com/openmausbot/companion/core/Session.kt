@@ -69,6 +69,8 @@ class Session(
     private val instancesFn: suspend (CompanionClient) -> List<Instance> = { client ->
         client.instances()
     },
+    /** Test seam: override the list of everything waiting on the person. */
+    private val inboxFn: suspend (CompanionClient) -> InboxView = { client -> client.inbox() },
     /** Test seam: override the authenticated endpoint snapshot. */
     private val metadataFn: suspend (CompanionClient) -> CompanionConnectionMetadata = { client ->
         client.connectionMetadata()
@@ -101,6 +103,14 @@ class Session(
      */
     private val _steeringInstanceIds = MutableStateFlow<Set<String>>(emptySet())
     val steeringInstanceIds: StateFlow<Set<String>> = _steeringInstanceIds.asStateFlow()
+
+    private val _inbox = MutableStateFlow<InboxView?>(null)
+    /**
+     * The computer's own list of what is waiting on the person; null until it
+     * answers, and for computers too old to have one. Read it through
+     * [CompanionState.needsYou], which covers both.
+     */
+    val inbox: StateFlow<InboxView?> = _inbox.asStateFlow()
 
     private val _connection = MutableStateFlow<Connection?>(null)
     val connection: StateFlow<Connection?> = _connection.asStateFlow()
@@ -137,6 +147,8 @@ class Session(
     private var rotation = CandidateRotation(emptyList())
     private var streamJob: Job? = null
     private var endpointRefreshJob: Job? = null
+    private var inboxJob: Job? = null
+    private var inboxStale = false
     private var streamGeneration = 0
     private var reconnectDelaySeconds: Long = 0
     private var screenWatchers = 0
@@ -557,6 +569,9 @@ class Session(
         streamJob = null
         endpointRefreshJob?.cancel()
         endpointRefreshJob = null
+        inboxJob?.cancel()
+        inboxJob = null
+        _inbox.value = null
         reconnectDelaySeconds = 0
         screenWatchers = 0
         client = null
@@ -586,7 +601,12 @@ class Session(
                 if (client == null && _restoreState.value is RestoreState.Pending) {
                     restoreLocked()
                 }
-                if (client == null || streamJob != null) return@withLock
+                val activeClient = client ?: return@withLock
+                if (streamJob != null) {
+                    // The stream outlived the background, but not every read elsewhere says so on it.
+                    if (_status.value == Status.Live) refreshInbox(activeClient, afterMillis = 0)
+                    return@withLock
+                }
                 reconnectDelaySeconds = 0
                 streamGeneration += 1
                 val generation = streamGeneration
@@ -844,11 +864,16 @@ class Session(
                                     _state.update { it.resetCursor(payload.cursor) }
                                 }
                                 _status.value = Status.Live
+                                refreshInbox(activeClient, afterMillis = 0)
                                 promoteWorkingRoute()
                                 refreshConnectionMetadata(activeClient)
                             }
                             else -> {
+                                val waitingBefore = _state.value.waitingThreadIds
                                 _state.update { it.apply(frame) }
+                                if (payload.mayChangeInbox || _state.value.waitingThreadIds != waitingBefore) {
+                                    refreshInbox(activeClient)
+                                }
                                 if (payload is Frame.Notify) {
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
@@ -900,6 +925,34 @@ class Session(
                 throw error
             } catch (_: Exception) {
                 emptySet()
+            }
+        }
+    }
+
+    /**
+     * Ask again what is waiting on the person. Several frames usually settle one
+     * card, so requests wait a moment and never overlap; a change that arrives
+     * while one is out is picked up by another right after it.
+     */
+    private fun refreshInbox(activeClient: CompanionClient, afterMillis: Long = INBOX_SETTLE_MILLIS) {
+        inboxStale = true
+        if (inboxJob?.isActive == true) return
+        inboxJob = scope.launch {
+            var wait = afterMillis
+            while (inboxStale) {
+                if (wait > 0) delay(wait)
+                wait = INBOX_SETTLE_MILLIS
+                inboxStale = false
+                val view = try {
+                    inboxFn(activeClient)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // An older computer has no list; anything else is a blip that
+                    // must not empty a list that was right a moment ago.
+                    if (error is APIError.Status && error.code in INBOX_UNSUPPORTED) null else continue
+                }
+                if (client?.connection?.id == activeClient.connection.id) _inbox.value = view
             }
         }
     }
@@ -1489,6 +1542,35 @@ class Session(
         }
     }
 
+    /** @return what went wrong, for the card to show beside its field; null once the computer has it. */
+    suspend fun saveSecret(botId: String, threadId: String, messageId: String, value: String): String? {
+        if (_connection.value?.canCarrySecrets != true) return UNPROTECTED_ROUTE_MESSAGE
+        return answerCard { it.saveSecret(botId, threadId, messageId, value) }
+    }
+
+    suspend fun dismissSecret(botId: String, threadId: String, messageId: String): String? =
+        answerCard { it.dismissSecret(botId, threadId, messageId) }
+
+    suspend fun resumeSecret(botId: String, threadId: String, messageId: String): String? =
+        answerCard { it.resumeSecret(botId, threadId, messageId) }
+
+    suspend fun answerSignIn(botId: String, threadId: String, messageId: String, done: Boolean): String? =
+        answerCard { it.answerSignIn(botId, threadId, messageId, done) }
+
+    private suspend fun answerCard(body: suspend (CompanionClient) -> Unit): String? {
+        val activeClient = client ?: return "Your computer isn't connected."
+        return try {
+            body(activeClient)
+            refreshInbox(activeClient)
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error is APIError && error.isUnauthorized && client === activeClient) _status.value = Status.Unauthorized
+            error.message ?: "Couldn't send this. Try again."
+        }
+    }
+
     suspend fun alwaysAllow(bot: Bot, card: OptionCard) {
         val key = card.allowKey ?: return
         perform { it.alwaysAllow(bot.id, key, bot.threadId) }
@@ -1565,6 +1647,8 @@ class Session(
                 is Chat.BotChat -> it.markBotRead(chat.bot.id, chat.threadId)
                 is Chat.RoomChat -> it.markRoomRead(chat.room.id, chat.threadId)
             }
+            // A stream that is not live yet asks for the list when it is.
+            if (_status.value == Status.Live) refreshInbox(it, afterMillis = 0)
         }
     }
 
@@ -1647,6 +1731,35 @@ class Session(
             _actionError.value = error.message
             null
         }
+    }
+
+    /** Opens the chat a waiting item belongs to, at the message that asked. */
+    suspend fun open(item: NeedsYouItem): Chat? {
+        val messageId = item.messageId
+        val target = if (item.groupId != null) ChatTarget.Room(item.groupId, item.threadId)
+            else ChatTarget.Bot(item.botId, item.threadId)
+        if (messageId != null) {
+            val before = _actionError.value
+            open(SearchHit(
+                threadId = item.threadId,
+                messageId = messageId,
+                at = item.at,
+                role = Message.Role.BOT,
+                kind = Message.Kind.OPTIONS,
+                snippet = "",
+                matchStart = 0,
+                matchLength = 0,
+                name = item.botName,
+                botId = item.botId.takeIf { item.groupId == null },
+                groupId = item.groupId,
+                onActivePath = true,
+            ))?.let { return it }
+            // The message may be gone while its chat is not: the chat is still the right place.
+            val chat = _state.value.chat(target) ?: return null
+            _actionError.value = before
+            return chat
+        }
+        return _state.value.chat(target)
     }
 
     suspend fun openNotification(target: NotificationTarget): Chat? {
@@ -2236,6 +2349,10 @@ class Session(
     }
 
     companion object {
+        const val UNPROTECTED_ROUTE_MESSAGE =
+            "This connection isn't encrypted, so a password can't be sent from this phone. Answer on your computer."
+        private const val INBOX_SETTLE_MILLIS = 300L
+        private val INBOX_UNSUPPORTED = setOf(403, 404, 405)
         const val STORAGE_UNAVAILABLE_MESSAGE =
             "This phone couldn't read its saved connection just now."
         const val SPENT_QR_MESSAGE =

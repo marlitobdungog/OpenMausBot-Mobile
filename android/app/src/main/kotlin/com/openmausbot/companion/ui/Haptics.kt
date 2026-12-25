@@ -40,7 +40,7 @@ internal enum class TactileAction(val cue: HapticCue) {
     OPEN_SEARCH_RESULT(HapticCue.SELECT),
     START_NEW_GROUP(HapticCue.SELECT),
     TOGGLE_GROUP_MEMBER(HapticCue.SELECT),
-    OPEN_UPDATES(HapticCue.SELECT),
+    TOGGLE_SECTION(HapticCue.SELECT),
     OPEN_SEARCH(HapticCue.SELECT),
     CREATE_BOT_SUCCESS(HapticCue.SUCCESS),
     CREATE_GROUP_SUCCESS(HapticCue.SUCCESS),

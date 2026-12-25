@@ -33,6 +33,34 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun aFinishedTurnKeepsItsStepsBehindOneLineUnlessTheyFailed() {
+        val step = """"role":"bot","kind":"activity","turnId":"t""""
+        val messages = messages("""
+            [
+              {"id":"user","role":"user","kind":"text","at":1000,"text":"Bump the shop"},
+              {"id":"s1",$step,"at":2000,"tool":{"name":"Skill","ok":true}},
+              {"id":"note","role":"bot","kind":"text","at":3000,"text":"Opening the shop","turnId":"t"},
+              {"id":"s2",$step,"at":4000,"tool":{"name":"open","ok":true}},
+              {"id":"bad",$step,"at":5000,"tool":{"name":"wait","ok":false}},
+              {"id":"s3",$step,"at":6000,"tool":{"name":"read","ok":true}},
+              {"id":"answer","role":"bot","kind":"text","at":121000,"text":"Done","turnId":"t","turnTerminal":true}
+            ]
+        """)
+        val rows = transcriptRows(messages, ActivityDetail.REDUCED)
+        assertEquals(listOf("user", "turn.t", "bad", "answer"), rows.map { it.id })
+        val fold = assertIs<TranscriptRow.AssistantTurn>(rows[1])
+        assertEquals(listOf("s1", "note", "s2", "s3"), fold.items.map { it.id })
+        assertEquals("Worked for 2m 00s", fold.label)
+        // Still working: nothing is final yet, so steps fold only where they touch.
+        assertEquals(
+            listOf("user", "s1", "note", "s2", "bad", "s3"),
+            transcriptRows(messages.dropLast(1), ActivityDetail.REDUCED).map { it.id },
+        )
+        assertEquals(listOf("user", "s1", "turn.t", "s2", "bad", "s3", "answer"), transcriptRows(messages, ActivityDetail.FULL).map { it.id })
+        assertEquals(listOf("user", "turn.t", "answer"), transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
+    }
+
+    @Test
     fun unfinishedAndLegacyMessagesRemainVisible() {
         val messages = messages("""
             [
