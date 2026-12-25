@@ -165,6 +165,28 @@ class ChatHistoryRulesTest {
         assertTrue(ids.containsAll(listOf("t1", "t2", "t3")))
     }
 
+    private fun run(id: String, routine: String, at: Double) =
+        BotTask(threadId = id, title = "$routine · Dec 25, 6:02 PM", createdAt = at, routineRunId = "run-$id")
+
+    @Test
+    fun `a routine has one row, its latest run, and takes no chat's place`() {
+        val bot = many.copy(tasks = many.tasks!! + (1..30).map { run("bump$it", "Free bump", 100.0 + it) } + run("news", "News", 11.5))
+        val chat = Chat.BotChat(bot)
+        val ids = ids(bot)
+        assertEquals(listOf("main", "bump30", "t12", "news", "t11"), ids.take(5))
+        assertEquals(ChatHistoryRules.LIMIT + 2, ids.size)
+        assertEquals("Free bump", ChatHistoryRules.title(chat, bot.tasks!!.first { it.threadId == "bump30" }))
+        assertFalse(ChatHistoryRules.isRoutineRun(chat))
+    }
+
+    @Test
+    fun `an older run is listed while it is open or waiting`() {
+        val runs = (1..5).map { run("bump$it", "Free bump", 100.0 + it) }
+        val bot = many.copy(threadId = "bump2", tasks = many.tasks!! + runs)
+        assertEquals(listOf("bump5", "bump3", "bump2"), ids(bot, listOf(waiting("bump3"))).filter { it.startsWith("bump") })
+        assertTrue(ChatHistoryRules.isRoutineRun(Chat.BotChat(bot)))
+    }
+
     @Test
     fun `the header marks the other chats only`() {
         val chat = Chat.BotChat(many)

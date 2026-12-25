@@ -255,8 +255,7 @@ fun CompanionState.withNews(inbox: InboxView?): CompanionState {
     val news = inbox?.rows.orEmpty().filter { it.isUnreadNews }.mapNotNullTo(mutableSetOf()) { it.origin?.threadId }
     if (news.isEmpty()) return this
     fun List<BotTask>.marked() = map {
-        // A run's own chat is left out of the lists, but not while it holds something unread.
-        if (it.threadId in news) it.copy(unread = true, routineRunId = null) else it
+        if (it.threadId in news) it.copy(unread = true, hasUnreadReport = true) else it
     }
     return copy(
         bots = bots.map { bot ->

@@ -66,6 +66,10 @@ internal class FixtureComputer : AutoCloseable {
         threadId = id, title = title, createdAt = 1.0, updatedAt = NOW - minutesAgo * 60_000.0, unread = unread,
     )
 
+    private fun run(id: String, title: String, minutesAgo: Int) = task(id, title, minutesAgo).copy(
+        createdAt = NOW - minutesAgo * 60_000.0, routineRunId = "run-$id",
+    )
+
     private fun member(id: String, name: String, title: String, color: String, vararg tasks: BotTask): Bot =
         bot(id = id, name = name, title = title).copy(
             threadId = tasks.first().threadId,
@@ -80,6 +84,7 @@ internal class FixtureComputer : AutoCloseable {
         member(
             "scout", "Scout", "Research", "blue",
             task("scout-main", "Hello", 600), task("trip", "Trip to Cebu", 12), task("prices", "Compare laptop prices", 2_000),
+            run("news-2", "Morning news · Dec 25, 9:00 AM", 60), run("news-1", "Morning news · Dec 24, 9:00 AM", 1_500),
         ),
         member(
             "ada", "Ada", "Engineer", "orange",

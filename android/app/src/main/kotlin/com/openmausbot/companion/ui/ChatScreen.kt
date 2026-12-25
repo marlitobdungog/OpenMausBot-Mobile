@@ -1172,6 +1172,9 @@ private fun ChatHeader(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(chat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ChatHistoryRules.isRoutineRun(chat)) {
+                            RoutineMark(Modifier.padding(end = 4.dp), contentDescription = "Routine")
+                        }
                         Text(
                             text = if (chat.supportsTasks) ChatHistoryRules.title(chat) else chat.subtitle,
                             fontSize = 14.sp,

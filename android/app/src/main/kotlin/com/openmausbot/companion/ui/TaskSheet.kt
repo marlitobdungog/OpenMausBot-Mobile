@@ -1,11 +1,13 @@
 package com.openmausbot.companion.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +15,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -39,13 +43,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.RoutineRuns
 import com.openmausbot.companion.core.Session
 import kotlinx.coroutines.launch
 import com.openmausbot.companion.core.ChatTarget
@@ -53,6 +64,7 @@ import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.BotThreadGroup
 import com.openmausbot.companion.core.isSnoozed
+import com.openmausbot.companion.core.routineRuns
 import com.openmausbot.companion.core.threadGroups
 import com.openmausbot.companion.core.isArchived
 
@@ -113,7 +125,7 @@ fun TaskSheet(
             val all = current.bot.threadGroups(
                 includingClosed = true,
                 queuedThreadIds = state.queuedThreadIds,
-            )
+            ).map { group -> group.copy(tasks = group.tasks.filter { it.routineRunId == null }) }
             val folded = all.flatMap { it.tasks }.filter {
                 it.pinned != true &&
                     it.isArchived &&
@@ -135,6 +147,22 @@ fun TaskSheet(
         if (wanted.isEmpty()) tasks else tasks.filter { ChatHistoryRules.title(current, it).contains(wanted, ignoreCase = true) }
     val groups = allGroups.mapNotNull { group -> group.copy(tasks = matching(group.tasks)).takeIf { it.tasks.isNotEmpty() } }
     val archived = matching(allArchived)
+    val routines = (current as? Chat.BotChat)?.bot?.routineRuns().orEmpty()
+        .filter { it.name.contains(wanted, ignoreCase = true) }
+    var openRoutines by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
+    fun switchTo(task: BotTask) {
+        saving = true
+        error = null
+        scope.launch {
+            val selected = switchTask(session, task, current)
+            saving = false
+            if (selected == null) failed() else {
+                onSelectTask(selected.target)
+                onDismiss()
+            }
+        }
+    }
 
     val pinHandler: (BotTask) -> Unit = { task ->
         saving = true
@@ -220,7 +248,7 @@ fun TaskSheet(
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
 
-        if (groups.isEmpty() && archived.isEmpty()) {
+        if (groups.isEmpty() && archived.isEmpty() && routines.isEmpty()) {
             Text(
                 "No chat matches “$wanted”.",
                 color = secondaryTint,
@@ -244,18 +272,7 @@ fun TaskSheet(
                         enabled = !saving,
                         now = now,
                         queued = task.threadId in state.queuedThreadIds,
-                        onSwitch = {
-                            saving = true
-                            error = null
-                            scope.launch {
-                                val selected = switchTask(session, task, current)
-                                saving = false
-                                if (selected == null) failed() else {
-                                    onSelectTask(selected.target)
-                                    onDismiss()
-                                }
-                            }
-                        },
+                        onSwitch = { switchTo(task) },
                         onRename = {
                             title = task.title
                             error = null
@@ -270,6 +287,35 @@ fun TaskSheet(
                         onArchive = (current as? Chat.BotChat)?.let { archiveHandler },
                         onPin = pinHandler,
                     )
+                }
+            }
+            if (routines.isNotEmpty()) {
+                item(key = "routines") {
+                    Text(
+                        "Routines",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondaryTint,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+                routines.forEach { routine ->
+                    val open = routine.name in openRoutines
+                    item(key = "routine:${routine.name}") {
+                        RoutineRow(routine, open) {
+                            openRoutines = if (open) openRoutines - routine.name else openRoutines + routine.name
+                        }
+                    }
+                    if (open) {
+                        items(routine.runs, key = { it.threadId }) { run ->
+                            RoutineRunRow(
+                                run = run,
+                                current = run.threadId == current.threadId,
+                                enabled = !saving,
+                                onClick = { if (run.threadId == current.threadId) onDismiss() else switchTo(run) },
+                            )
+                        }
+                    }
                 }
             }
             if (archived.isNotEmpty()) {
@@ -289,18 +335,7 @@ fun TaskSheet(
                         enabled = !saving,
                         now = now,
                         queued = task.threadId in state.queuedThreadIds,
-                        onSwitch = {
-                            saving = true
-                            error = null
-                            scope.launch {
-                                val selected = switchTask(session, task, current)
-                                saving = false
-                                if (selected == null) failed() else {
-                                    onSelectTask(selected.target)
-                                    onDismiss()
-                                }
-                            }
-                        },
+                        onSwitch = { switchTo(task) },
                         onRename = {
                             title = task.title
                             error = null
@@ -492,6 +527,59 @@ private fun TaskRow(
                 add(TaskAction("Delete", canDelete, destructive = true, onClick = onDelete))
             },
         )
+    }
+}
+
+/** A routine and how many of its runs can be looked at; tapping lists them. */
+@Composable
+private fun RoutineRow(routine: RoutineRuns, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = if (open) "Hide runs" else "Show runs", onClick = onToggle)
+            .semantics(mergeDescendants = true) { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RoutineMark()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(routine.name, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (routine.runs.size == 1) "1 run" else "${routine.runs.size} runs", fontSize = 13.sp, color = secondaryTint)
+        }
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = secondaryTint,
+        )
+    }
+}
+
+/** One run, told from the others by when it started. */
+@Composable
+private fun RoutineRunRow(run: BotTask, current: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val started = DateUtils.formatDateTime(
+        LocalContext.current,
+        run.createdAt.toLong(),
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { selected = current }
+            .heightIn(min = 48.dp)
+            .padding(start = 44.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            started,
+            fontSize = 15.sp,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        run.runtimeLabel()?.let { Text(it, fontSize = 13.sp, color = secondaryTint) }
     }
 }
 

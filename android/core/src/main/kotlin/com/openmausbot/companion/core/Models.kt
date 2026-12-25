@@ -6,6 +6,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -333,8 +334,10 @@ data class BotTask(
     /** The person put this thread away. Present means archived — a stamp of
      * 0 is still archived, because the task API accepts any epoch number. */
     val archivedAt: Double? = null,
-    /** Bot-only internal execution. Keep it addressable, but out of thread pickers. */
+    /** One run of a routine. Listed by routine ([routineRuns]), never among the ordinary chats. */
     val routineRunId: String? = null,
+    /** This run holds a report the person has not read. Set on the phone, from the inbox ([withNews]). */
+    @Transient val hasUnreadReport: Boolean = false,
     /** The person pinned this thread above the update-ordered list. */
     val pinned: Boolean? = null,
     /** Newest message time. Absent on older computers; the list uses createdAt. */

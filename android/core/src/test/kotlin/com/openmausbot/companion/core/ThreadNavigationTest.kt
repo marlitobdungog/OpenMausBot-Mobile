@@ -280,4 +280,19 @@ class ThreadNavigationTest {
         assertEquals(1, CompanionState(bots = listOf(bot.copy(unread = true, tasks = listOf(task("a"))))).unreadCount)
         assertEquals(0, CompanionState(bots = listOf(bot.copy(unread = true, tasks = emptyList()))).unreadCount)
     }
+
+    @Test
+    fun routineRunsAreGroupedByRoutineLatestFirst() {
+        fun run(id: String, title: String, at: Double) =
+            task(id).copy(title = title, createdAt = at, updatedAt = null, routineRunId = "run-$id")
+        val runs = bot.copy(tasks = listOf(
+            task("chat"),
+            run("old", "Free bump (Shop) · Dec 25, 2:32\u202FAM", 1.0),
+            run("news", "Morning news · Dec 25, 8:00 AM", 2.0),
+            run("new", "Free bump (Shop) · Dec 25, 6:02\u202FPM", 3.0),
+        )).routineRuns()
+        assertEquals(listOf("Free bump (Shop)", "Morning news"), runs.map { it.name })
+        assertEquals(listOf("new", "old"), runs.first().runs.map { it.threadId })
+        assertNull(task("chat").copy(title = "Lunch · Dec 25, 6:02 PM").routineName)
+    }
 }

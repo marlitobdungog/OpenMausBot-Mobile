@@ -10,6 +10,7 @@ import com.openmausbot.companion.core.displayTitle
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.isWorking
 import com.openmausbot.companion.core.listStamp
+import com.openmausbot.companion.core.routineRuns
 import com.openmausbot.companion.core.visibleTasks
 
 /** What a row in the chat list says about everything behind it, not only the chat last opened. */
@@ -92,7 +93,10 @@ internal object ChatListRules {
 
     fun chats(state: CompanionState, query: String): List<ChatMatch> = state.bots
         .filter { it.hidden != true }
-        .flatMap { bot -> bot.visibleTasks.map { ChatMatch(bot, it) } }
+        .flatMap { bot ->
+            val runs = bot.routineRuns().map { it.runs.first() }
+            (bot.visibleTasks + runs).distinctBy { it.threadId }.map { ChatMatch(bot, it) }
+        }
         .filter { it.task.displayTitle.contains(query, ignoreCase = true) }
         .sortedByDescending { it.task.listStamp }
         .take(CHAT_MATCHES)

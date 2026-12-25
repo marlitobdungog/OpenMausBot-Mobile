@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.MotionDurationScale
@@ -121,6 +122,29 @@ class MainScreensTest {
         compose.onNode(hasSetTextAction() and hasContentDescription("Search chats")).performTextInput("laptop")
         compose.onNodeWithText("Compare laptop prices").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("Main").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `a routine's chat can be found again, latest run first and older ones under all chats`() {
+        mount()
+        compose.onNodeWithText("Scout").performClick()
+        awaitText("Trip to Cebu")
+        compose.onNodeWithText("Trip to Cebu").performClick()
+        compose.onNodeWithText("Routine").assertIsDisplayed()
+        compose.onNodeWithText("Morning news").performClick()
+        compose.waitUntil(5_000) { computer.asked("/api/threads/news-2/messages") }
+        awaitText("Morning news · Dec 25, 9:00 AM")
+        compose.onNodeWithText("Morning news · Dec 25, 9:00 AM").performClick()
+        compose.onNodeWithText("All chats and search").performClick()
+        compose.onNodeWithText("2 runs").performScrollTo().performClick()
+        compose.waitForIdle()
+        val older = DateUtils.formatDateTime(
+            compose.activity,
+            computer.bots[1].tasks!!.first { it.threadId == "news-1" }.createdAt.toLong(),
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+        compose.onNodeWithText(older).performScrollTo().performClick()
+        compose.waitUntil(5_000) { computer.asked("/api/threads/news-1/messages") }
     }
 
     @Test
