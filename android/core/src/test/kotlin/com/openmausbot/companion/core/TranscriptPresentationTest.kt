@@ -90,6 +90,32 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun onlySkillChangesThatAppliedByThemselvesAreHidden() {
+        fun skill(id: String, state: String) = """
+            {"id":"$id","role":"bot","kind":"options","at":2000,"card":{"title":"Skill \"$id\" updated","subtitle":"A note","options":[],
+             "requestId":"r-$id","tool":"update_skill"$state,"skillRequest":{"version":1,"requestId":"r-$id","botId":"b","threadId":"t",
+             "stagedId":"s","action":"update","name":"$id","gist":"A note","createdAt":1}}}
+        """
+        val messages = messages("""
+            [
+              {"id":"answer","role":"bot","kind":"text","at":1000,"text":"Done"},
+              ${skill("waiting", "")},
+              ${skill("approved", ""","answered":"allow"""")},
+              ${skill("problem", ""","answered":"allow","autoApplied":true,"held":"Could not share it"""")},
+              ${skill("applied", ""","answered":"allow","autoApplied":true""")},
+              {"id":"routine","role":"bot","kind":"options","at":3000,"card":{"title":"Routine changed","subtitle":"","options":[],
+               "requestId":"r","tool":"manage_routine","answered":"allow","autoApplied":true}}
+            ]
+        """)
+        val kept = listOf("answer", "waiting", "approved", "problem", "routine")
+        assertEquals(kept, transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
+        assertEquals(kept, transcriptRows(messages, ActivityDetail.REDUCED).map { it.id })
+        assertEquals(messages.map { it.id }, transcriptRows(messages, ActivityDetail.FULL).map { it.id })
+        // The chat list does not preview what the chat does not show.
+        assertEquals("Done", rosterPreview(messages.filter { it.id in listOf("answer", "applied") }, ActivityDetail.HIDDEN))
+    }
+
+    @Test
     fun unfinishedAndLegacyMessagesRemainVisible() {
         val messages = messages("""
             [

@@ -71,6 +71,8 @@ data class OptionCard(
     val subtitle: String,
     val options: List<String>,
     val answered: String? = null,
+    /** The change took effect without a person; the card is only its receipt. */
+    val autoApplied: Boolean? = null,
     val dismissed: Boolean? = null,
     val requestId: String? = null,
     val tool: String? = null,
@@ -92,6 +94,10 @@ data class OptionCard(
 ) {
     val isPending: Boolean get() = requestId != null && answered == null && dismissed != true
     val isPermission: Boolean get() = tool != null
+
+    /** The receipt of a skill change that applied by itself, with nothing left to decide or to report. */
+    val isAppliedSkillReceipt: Boolean
+        get() = skillRequest != null && autoApplied == true && answered == "allow" && held == null
 
     /**
      * A structured ask draws its own card: the model posed real questions with

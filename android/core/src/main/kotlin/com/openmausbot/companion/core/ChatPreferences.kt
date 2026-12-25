@@ -7,7 +7,7 @@ import kotlinx.serialization.encodeToString
 
 /** How much of a bot's working activity the transcript shows. */
 enum class ActivityDetail(val wireValue: String, val label: String, val caption: String) {
-    FULL("full", "Full", "Every step a bot takes."),
+    FULL("full", "Full", "Every step a bot takes, and its automatic skill updates."),
     REDUCED("reduced", "Reduced", "Steps fold into one line. Failures always show."),
     HIDDEN("hidden", "Hidden", "No steps, failed ones included. A finished answer keeps them behind \"Worked for\"."),
     ;
@@ -174,8 +174,14 @@ private fun putsAway(message: Message, detail: ActivityDetail): Boolean = when (
  * Fold a transcript to the selected activity detail. Unless it is full, a finished turn keeps its
  * steps and narration behind one line. Steps outside one fold into runs in reduced mode, where
  * failed steps are never folded; hidden mode drops them, failures included.
+ *
+ * Only full shows the receipts of skill changes that applied by themselves. One that waits for the
+ * person's answer shows at every level.
  */
 fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<TranscriptRow> {
+    if (detail != ActivityDetail.FULL && messages.any { it.card?.isAppliedSkillReceipt == true }) {
+        return transcriptRows(messages.filterNot { it.card?.isAppliedSkillReceipt == true }, detail)
+    }
     // Only a server completion marker makes narration foldable. Legacy and
     // unfinished turns stay visible, matching desktop and iOS.
     val narration = mutableMapOf<String, MutableList<Message>>()
