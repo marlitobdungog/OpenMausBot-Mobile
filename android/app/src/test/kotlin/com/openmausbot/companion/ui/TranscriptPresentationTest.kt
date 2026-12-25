@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.lifecycleScope
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Chat
@@ -175,6 +178,20 @@ class TranscriptPresentationTest {
         compose.onNodeWithText("Ran 2 steps").performClick()
         compose.onNodeWithText("save_page").assertIsDisplayed()
         screenshot("transcript-steps-open")
+    }
+
+    @Test
+    fun holdingTheWordsOfAMessageOffersCopyAndSelectText() {
+        mount(null)
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+
+        for (words in listOf("Triage the build failure.", "A dependency is missing.")) {
+            compose.onNodeWithText(words).performTouchInput { longClick() }
+            compose.onNodeWithText("Select text").assertIsDisplayed()
+            compose.onNodeWithText("Copy").performClick()
+            compose.waitUntil(5_000) { copied() == words }
+        }
     }
 
     @Test

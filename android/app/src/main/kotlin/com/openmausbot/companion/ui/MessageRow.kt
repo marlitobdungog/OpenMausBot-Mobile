@@ -151,6 +151,7 @@ fun MessageRow(
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onLongClickLabel = "Message options",
                 onLongClick = { menuOpen = true },
                 onClick = {},
             ),
@@ -294,6 +295,7 @@ fun MessageRow(
                             clipboard.setClipEntry(
                                 ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, text)),
                             )
+                            haptics.play(TactileAction.COPY_MESSAGE)
                         }
                     },
                 )
@@ -542,9 +544,9 @@ private fun TextBubble(
             // Bots get markdown, you do not — the same split the desktop makes.
             // Markdown you did not intend is worse than markdown you did: a
             // message about `**` should show the asterisks.
-            // Settled text is selectable, so a command, a URL or a paragraph can
-            // be copied — as it can on iOS. The live bubble below is deliberately
-            // left out: selecting text that is still growing fights the reader.
+            // Not selectable in place: selection would take the long press, and
+            // the menu with Copy would open only from the bubble's rim. Part of
+            // a message is copied through that menu's "Select text".
             when (card) {
                 is TranscriptCard.Diff -> DiffCard(card)
                 is TranscriptCard.Table -> DataTableCard(card)
@@ -563,22 +565,18 @@ private fun TextBubble(
                         if (instruction != null) {
                             RoutineTriggerBody(message.id, attached.text)
                         } else if (attached.text.isNotEmpty()) {
-                            SelectionContainer {
-                                Text(
-                                    text = attached.text,
-                                    fontSize = 17.sp,
-                                    color = BubbleColor.mineText,
-                                )
-                            }
+                            Text(
+                                text = attached.text,
+                                fontSize = 17.sp,
+                                color = BubbleColor.mineText,
+                            )
                         }
                     }
                 } else {
-                    SelectionContainer {
-                        MarkdownText(
-                            source = message.text.orEmpty(),
-                            openLink = openLink?.let { open -> { url -> open(url, message) } },
-                        )
-                    }
+                    MarkdownText(
+                        source = message.text.orEmpty(),
+                        openLink = openLink?.let { open -> { url -> open(url, message) } },
+                    )
                 }
             }
         }

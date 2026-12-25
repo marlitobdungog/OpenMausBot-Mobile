@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -117,15 +116,13 @@ internal fun RoutineTriggerBody(messageId: String, prompt: String) {
     var expanded by rememberSaveable(messageId) { mutableStateOf(false) }
     val long = remember(prompt) { RoutineLineRules.isLong(prompt) }
     Column {
-        SelectionContainer {
-            Text(
-                prompt,
-                fontSize = 17.sp,
-                color = BubbleColor.mineText,
-                maxLines = if (long && !expanded) RoutineLineRules.SHOWN_LINES else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            prompt,
+            fontSize = 17.sp,
+            color = BubbleColor.mineText,
+            maxLines = if (long && !expanded) RoutineLineRules.SHOWN_LINES else Int.MAX_VALUE,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (long) {
             Box(
                 modifier = Modifier
