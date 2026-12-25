@@ -13,6 +13,7 @@ import com.openmausbot.companion.lifecycle.ServiceProcessAnchor
 import com.openmausbot.companion.lifecycle.SessionLingerController
 import com.openmausbot.companion.lifecycle.installSessionLinger
 import com.openmausbot.companion.notifications.LocalNotificationPoster
+import com.openmausbot.companion.notifications.installNotificationTidier
 import com.openmausbot.companion.permissions.CompanionPermissions
 import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.storage.AlwaysOnPreferences
@@ -102,6 +103,8 @@ class OpenMausApp : Application() {
                     if (unpaired) avatars.clearBlocking()
                 }
         }
+
+        installNotificationTidier(ProcessLifecycleOwner.get().lifecycle, session, notifications, appScope)
 
         // Foreground reconnects; background lingers. Cutting the stream at
         // onStop would drop a turn that completes seconds after Home — the

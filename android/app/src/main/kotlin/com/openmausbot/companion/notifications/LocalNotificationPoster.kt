@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -22,7 +23,7 @@ import com.openmausbot.companion.core.NotificationSink
  */
 class LocalNotificationPoster(
     context: Context,
-) : NotificationSink {
+) : NotificationSink, PostedNotifications {
     private val appContext = context.applicationContext
     private val manager = NotificationManagerCompat.from(appContext)
 
@@ -55,6 +56,12 @@ class LocalNotificationPoster(
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setNumber(lastBadge)
+            .addExtras(
+                Bundle().apply {
+                    putString(EXTRA_THREAD_ID, notification.threadId)
+                    putString(EXTRA_KIND, notification.kind)
+                },
+            )
             .setPriority(
                 if (NotificationMapping.isHighImportance(notification)) {
                     NotificationCompat.PRIORITY_HIGH
@@ -71,6 +78,16 @@ class LocalNotificationPoster(
         } catch (_: SecurityException) {
             // Permission can be revoked between canPost() and notify(). A missed
             // local banner is safer than crashing the live companion session.
+        }
+    }
+
+    override fun removeWhere(settled: (PostedNotification) -> Boolean) {
+        manager.activeNotifications.forEach { posted ->
+            val extras = posted.notification.extras
+            // Only bot notifications carry a chat; the always-on one stays.
+            val threadId = extras.getString(EXTRA_THREAD_ID) ?: return@forEach
+            val notification = PostedNotification(threadId, extras.getString(EXTRA_KIND), posted.postTime)
+            if (settled(notification)) manager.cancel(posted.tag, posted.id)
         }
     }
 

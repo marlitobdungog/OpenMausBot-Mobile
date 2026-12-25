@@ -242,6 +242,26 @@ fun CompanionState.needsYou(inbox: InboxView?): List<NeedsYouItem> {
     return (loaded + flagged).sortedByDescending { it.at }
 }
 
+/**
+ * Chats the app marks for the person: unread, or waiting on an answer. A
+ * notification about any other chat has nothing left to show inside the app.
+ */
+fun CompanionState.attentionThreadIds(inbox: InboxView?): Set<String> = buildSet {
+    bots.filter { it.hidden != true }.forEach { bot ->
+        if (bot.tasks.orEmpty().any { it.unread != null }) {
+            bot.visibleTasks.filter { it.unread == true }.mapTo(this, BotTask::threadId)
+        } else if (bot.unread) {
+            add(bot.threadId)
+        }
+    }
+    // A group has one mark for all its conversations.
+    rooms.filter(Room::unread).forEach { room ->
+        add(room.threadId)
+        room.tasks.orEmpty().mapTo(this, BotTask::threadId)
+    }
+    needsYou(inbox).mapTo(this, NeedsYouItem::threadId)
+}
+
 /** The person already answered it here, whatever the last list said. */
 private val Message.wasSettled: Boolean
     get() = openRequest == null && (card?.requestId != null || secret != null || signIn != null)
