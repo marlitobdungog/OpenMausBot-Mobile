@@ -231,6 +231,8 @@ data class Message(
     val secret: SecretRequest? = null,
     /** `kind == SIGNIN`: a site to sign in to, or one step to do by hand. */
     val signIn: SignInRequest? = null,
+    /** Set on a line a routine wrote in this chat. */
+    val automation: AutomationLine? = null,
 ) {
     @Serializable(with = MessageKindSerializer::class)
     enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, SECRET, SIGNIN, UNKNOWN }

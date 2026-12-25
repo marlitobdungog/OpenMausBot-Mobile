@@ -47,11 +47,9 @@ import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.NeedsYouItem
 import com.openmausbot.companion.core.displayTitle
-import com.openmausbot.companion.core.isArchived
 import com.openmausbot.companion.core.isWorking
 import com.openmausbot.companion.core.listStamp
 import com.openmausbot.companion.core.routineName
-import com.openmausbot.companion.core.routineRuns
 import com.openmausbot.companion.core.target
 import com.openmausbot.companion.core.threadGroups
 import kotlinx.coroutines.launch
@@ -62,9 +60,6 @@ internal object ChatHistoryRules {
 
     /** Recent chats shown before "All chats and search" takes over. */
     const val LIMIT = 8
-
-    /** Routines shown beside them, one row each. They never take an ordinary chat's place. */
-    const val ROUTINE_LIMIT = 4
 
     fun isMain(chat: Chat, threadId: String): Boolean =
         chat is Chat.BotChat && chat.bot.mainThreadId == threadId
@@ -80,8 +75,9 @@ internal object ChatHistoryRules {
 
     /**
      * Main first, then newest. A chat that is waiting, unread or open now is
-     * listed however old it is; put-away chats are under "All chats". A routine
-     * has one row, its latest run, so a frequent one does not bury the rest.
+     * listed however old it is; put-away chats are under "All chats". Routine
+     * runs are there too: their reports are in the main chat, so a run has a
+     * row here only while it holds something for the person.
      */
     fun chats(chat: Chat, needsYou: List<NeedsYouItem>): List<BotTask> {
         val waiting = needsYou.mapTo(mutableSetOf(), NeedsYouItem::threadId)
@@ -90,12 +86,12 @@ internal object ChatHistoryRules {
             is Chat.RoomChat -> chat.room.tasks.orEmpty()
         }.sortedByDescending { it.listStamp }
         val (main, others) = all.partition { isMain(chat, it.threadId) }
-        fun mustShow(task: BotTask) = task.threadId == chat.threadId || task.unread == true || task.threadId in waiting
-        val (kept, rest) = others.partition(::mustShow)
+        fun hasNews(task: BotTask) = task.unread == true || task.threadId in waiting
+        val (kept, rest) = others.partition { it.threadId == chat.threadId || hasNews(it) }
         val shown = (kept + rest.take((LIMIT - main.size - kept.size).coerceAtLeast(0))).toSet()
-        val routines = (chat as? Chat.BotChat)?.bot?.routineRuns().orEmpty()
-        val latest = routines.mapNotNull { routine -> routine.runs.firstOrNull { !it.isArchived } }.take(ROUTINE_LIMIT)
-        val runs = (latest + routines.flatMap { it.runs }.filter(::mustShow)).distinctBy { it.threadId }
+        val runs = (chat as? Chat.BotChat)?.bot?.tasks.orEmpty().filter {
+            it.routineRunId != null && (it.hasUnreadReport || it.threadId in waiting)
+        }
         return main + (others.filter { it in shown } + runs).sortedByDescending { it.listStamp }
     }
 

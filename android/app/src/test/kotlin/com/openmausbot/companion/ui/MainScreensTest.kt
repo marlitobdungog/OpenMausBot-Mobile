@@ -125,16 +125,13 @@ class MainScreensTest {
     }
 
     @Test
-    fun `a routine's chat can be found again, latest run first and older ones under all chats`() {
+    fun `routine runs are left out of the bot's chats and found under all chats`() {
         mount()
         compose.onNodeWithText("Scout").performClick()
         awaitText("Trip to Cebu")
         compose.onNodeWithText("Trip to Cebu").performClick()
-        compose.onNodeWithText("Routine").assertIsDisplayed()
-        compose.onNodeWithText("Morning news").performClick()
-        compose.waitUntil(5_000) { computer.asked("/api/threads/news-2/messages") }
-        awaitText("Morning news · Dec 25, 9:00 AM")
-        compose.onNodeWithText("Morning news · Dec 25, 9:00 AM").performClick()
+        compose.onNodeWithText("Compare laptop prices").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Morning news").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("All chats and search").performClick()
         compose.onNodeWithText("2 runs").performScrollTo().performClick()
         compose.waitForIdle()
@@ -145,6 +142,29 @@ class MainScreensTest {
         )
         compose.onNodeWithText(older).performScrollTo().performClick()
         compose.waitUntil(5_000) { computer.asked("/api/threads/news-1/messages") }
+    }
+
+    @Test
+    fun `a routine's report names its routine and opens that run with its trigger`() {
+        mount()
+        compose.onNodeWithText("Scout").performClick()
+        awaitText("Trip to Cebu")
+        compose.onNodeWithText("Trip to Cebu").performClick()
+        compose.onNodeWithText("Main").performClick()
+        awaitText("Three stories today.")
+        compose.onNodeWithText("Morning news").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("do this now", substring = true).fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithText("See run").performClick()
+        awaitText("Routine · Morning news")
+        assertTrue(computer.asked("/api/threads/news-1/messages"))
+        // The trigger itself, without the header the computer adds.
+        compose.onNodeWithText(FixtureComputer.INSTRUCTION).assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Trigger id", substring = true).fetchSemanticsNodes().isEmpty())
+        val short = compose.onNodeWithText(FixtureComputer.INSTRUCTION).fetchSemanticsNode().size.height
+        compose.onNodeWithText("Show full message").performClick()
+        compose.onNodeWithText("Show less").assertExists()
+        assertTrue(compose.onNodeWithText(FixtureComputer.INSTRUCTION).fetchSemanticsNode().size.height > short)
     }
 
     @Test

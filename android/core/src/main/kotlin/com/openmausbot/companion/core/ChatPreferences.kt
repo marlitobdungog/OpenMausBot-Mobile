@@ -130,7 +130,7 @@ fun rosterPreview(messages: List<Message>, detail: ActivityDetail): String =
 
 /** What a single message reads as in a roster row. */
 internal fun previewText(message: Message): String = when (message.kind) {
-    Message.Kind.TEXT -> message.webhookContent?.task ?: message.text.orEmpty()
+    Message.Kind.TEXT -> message.webhookContent?.task ?: message.routineInstruction?.name ?: message.text.orEmpty()
     // a pending card's question is the preview; the roster row already says
     // "waiting on you" beside it
     Message.Kind.OPTIONS -> {
@@ -188,6 +188,8 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
         val turnId = message.turnId?.takeIf { it.isNotEmpty() } ?: continue
         val step = detail == ActivityDetail.REDUCED && isFoldableStep(message)
         if (message.role != Message.Role.BOT || (message.kind != Message.Kind.TEXT && !step)) continue
+        // A routine's report is an answer, whatever turn it arrived beside.
+        if (message.automation != null) continue
         if (message.turnTerminal == true && !step) {
             val items = narration.remove(turnId)?.takeIf { it.isNotEmpty() } ?: continue
             folds[items.first().id] = TranscriptRow.AssistantTurn(
