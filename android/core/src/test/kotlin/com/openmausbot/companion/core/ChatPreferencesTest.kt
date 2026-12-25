@@ -88,6 +88,21 @@ class ChatPreferencesTest {
     }
 
     @Test
+    fun reducedKeepsHarnessLinesLinksAndEachBotsStepsApart() {
+        fun by(id: String, bot: String) = activity(id).copy(from = Sender(botId = bot, name = bot, color = "blue"))
+        val rows = transcriptRows(
+            listOf(
+                activity("a"), activity("b"),
+                activity("notice").copy(tool = ToolActivity(name = "notice: Switched model", ok = true)),
+                activity("link").copy(threadRef = ThreadRef(botId = "b2", threadId = "t2", title = "Notes")),
+                by("c", "one"), by("d", "one"), by("e", "two"), by("f", "two"),
+            ),
+            ActivityDetail.REDUCED,
+        )
+        assertEquals(listOf("run.a", "notice", "link", "run.c", "run.e"), rows.map { it.id })
+    }
+
+    @Test
     fun reducedRunReportsRunningWhenAReceiptHasNoVerdict() {
         val row = transcriptRows(
             listOf(activity("a"), activity("b", ok = null)),
@@ -128,7 +143,9 @@ class ChatPreferencesTest {
     }
 
     @Test
-    fun unknownActivityDetailUsesIosDefault() {
-        assertEquals(ActivityDetail.FULL, ActivityDetail.fromWire("unknown"))
+    fun stepsAreFoldedUntilThePersonChooses() {
+        assertEquals(ActivityDetail.REDUCED, ActivityDetail.fromWire(null))
+        assertEquals(ActivityDetail.REDUCED, ActivityDetail.fromWire("unknown"))
+        assertEquals(ActivityDetail.FULL, ActivityDetail.fromWire("full"))
     }
 }

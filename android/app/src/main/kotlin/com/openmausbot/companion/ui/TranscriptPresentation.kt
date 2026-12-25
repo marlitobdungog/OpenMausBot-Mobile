@@ -47,7 +47,7 @@ import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
 import com.openmausbot.companion.core.WebhookMessageContent
 
-/** Reversible completed narration; tools still follow the activity preference. */
+/** A completed turn's work, opened on demand: its narration, and its steps when activity is reduced. */
 @Composable
 fun AssistantTurnChip(
     turn: TranscriptRow.AssistantTurn,
