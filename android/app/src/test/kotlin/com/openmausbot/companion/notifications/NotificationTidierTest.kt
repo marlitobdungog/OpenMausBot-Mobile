@@ -167,6 +167,28 @@ class NotificationTidierTest {
     }
 
     @Test
+    fun `a routine's unread report keeps its notification until it is read`() = runTest {
+        var rows = listOf(
+            InboxRow(
+                id = "r1", kind = "result", tab = "info", unread = true,
+                origin = InboxOrigin(botId = "b1", threadId = "t1"),
+            ),
+        )
+        val scene = scene { InboxView(rows) }
+        scene.send(notify("done", 2))
+        scene.pass(10_000)
+        scene.open()
+        scene.pass(20_000)
+        assertEquals(listOf("openmaus.t1.2"), shade)
+
+        // Read on the computer.
+        rows = emptyList()
+        scene.send(StreamFrame(Frame.Unknown("notifications.read"), 3))
+        scene.pass(2_000)
+        assertEquals(emptyList(), shade)
+    }
+
+    @Test
     fun `without the computer's list a question is never cleared by guesswork`() = runTest {
         val scene = scene()
         scene.send(notify("question", 2))

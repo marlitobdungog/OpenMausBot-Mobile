@@ -19,7 +19,7 @@ import okhttp3.mockwebserver.RecordedRequest
  * questions to fill the main screens.
  */
 internal class FixtureComputer : AutoCloseable {
-    val requests = ConcurrentLinkedQueue<RecordedRequest>()
+    private val requests = ConcurrentLinkedQueue<RecordedRequest>()
     private var scene: WiringScene? = null
 
     private val server = MockWebServer().apply {
@@ -29,7 +29,7 @@ internal class FixtureComputer : AutoCloseable {
                 val path = request.path.orEmpty().substringBefore('?')
                 return when {
                     request.method != "GET" -> json("{}")
-                    path == "/api/inbox" -> json(INBOX)
+                    path == "/api/inbox" -> json(if (asked("/api/bots/piper/read")) INBOX else INBOX_WITH_NEWS)
                     path == "/api/routines" -> json(ROUTINES)
                     path == "/api/instances" -> json("""{"instances":[]}""")
                     path == "/api/threads/trip/messages" -> json("""{"messages":$TRIP,"hasMore":false}""")
@@ -118,6 +118,11 @@ internal class FixtureComputer : AutoCloseable {
             {"id":"ask-deploy","kind":"ask","tab":"needs-you","from":{"name":"Ada","botId":"ada"},"at":${NOW - 2_700_000},"unread":true,
              "origin":{"botId":"ada","threadId":"deploy","title":"Staging deploy","messageId":"ask-deploy"},
              "text":"Staging login","secret":$SECRET}]}"""
+
+        /** Piper's routine finished: the report is in the main chat, which the computer leaves read. */
+        private val INBOX_WITH_NEWS = INBOX.removeSuffix("]}") + """,
+            {"id":"report","kind":"result","tab":"info","from":{"name":"Piper","botId":"piper"},"at":${NOW - 60_000},"unread":true,
+             "origin":{"botId":"piper","threadId":"piper-main","title":"Blog drafts","messageId":"m9"},"text":"Three blog ideas"}]}"""
 
         private fun routine(id: String, name: String, bot: String, enabled: Boolean = true) =
             """{"id":"$id","name":"$name","prompt":"p","botId":"$bot","runOn":"maus","enabled":$enabled,

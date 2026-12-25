@@ -112,6 +112,7 @@ import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
 import com.openmausbot.companion.core.needsYou
 import com.openmausbot.companion.core.target
+import com.openmausbot.companion.core.withNews
 import com.openmausbot.companion.core.transcriptRows
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +150,9 @@ fun ChatScreen(
     onOpenChat: (Chat) -> Unit = {},
 ) {
     val session = LocalCompanion.current.session
-    val state by session.state.collectAsState()
+    val fleet by session.state.collectAsState()
+    val inbox by session.inbox.collectAsState()
+    val state = remember(fleet, inbox) { fleet.withNews(inbox) }
 
     // A notification tap at a cold start arrives before the fleet is hydrated,
     // and so does a navigation stack restored after the process was killed: wait

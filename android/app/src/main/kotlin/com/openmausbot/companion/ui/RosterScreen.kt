@@ -93,6 +93,7 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.displayTitle
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.needsYou
+import com.openmausbot.companion.core.withNews
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,8 +113,9 @@ fun RosterScreen(navigator: CompanionNavigator) {
     val session = environment.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val state by session.state.collectAsState()
+    val fleet by session.state.collectAsState()
     val inbox by session.inbox.collectAsState()
+    val state = remember(fleet, inbox) { fleet.withNews(inbox) }
     val connection by session.connection.collectAsState()
 
     var bar by rememberSaveable(stateSaver = RosterBarSaver) { mutableStateOf(RosterBar()) }

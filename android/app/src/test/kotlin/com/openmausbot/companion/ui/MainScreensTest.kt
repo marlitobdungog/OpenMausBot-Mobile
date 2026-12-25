@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.CompanionJson
@@ -63,6 +64,21 @@ class MainScreensTest {
         compose.waitUntil(5_000) { computer.asked("/api/threads/trip/messages") }
         awaitText("Trip to Cebu")
         compose.onNodeWithText("Trip to Cebu").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a routine's report marks its bot unread until the chat is opened`() {
+        mount()
+        val unreadPiper = hasText("Piper") and hasStateDescription("Unread")
+        compose.waitUntil(5_000) { compose.onAllNodes(unreadPiper).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(unreadPiper).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { computer.asked("/api/bots/piper/read") }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Piper").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(unreadPiper).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

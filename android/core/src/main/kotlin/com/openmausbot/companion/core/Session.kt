@@ -601,7 +601,12 @@ class Session(
                 if (client == null && _restoreState.value is RestoreState.Pending) {
                     restoreLocked()
                 }
-                if (client == null || streamJob != null) return@withLock
+                val activeClient = client ?: return@withLock
+                if (streamJob != null) {
+                    // The stream outlived the background, but not every read elsewhere says so on it.
+                    if (_status.value == Status.Live) refreshInbox(activeClient, afterMillis = 0)
+                    return@withLock
+                }
                 reconnectDelaySeconds = 0
                 streamGeneration += 1
                 val generation = streamGeneration
@@ -1642,6 +1647,8 @@ class Session(
                 is Chat.BotChat -> it.markBotRead(chat.bot.id, chat.threadId)
                 is Chat.RoomChat -> it.markRoomRead(chat.room.id, chat.threadId)
             }
+            // A stream that is not live yet asks for the list when it is.
+            if (_status.value == Status.Live) refreshInbox(it, afterMillis = 0)
         }
     }
 

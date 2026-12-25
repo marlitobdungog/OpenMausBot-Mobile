@@ -72,12 +72,14 @@ val Frame.threadId: String?
         else -> null
     }
 
-/** Frames that can add or settle something waiting on the person. */
+/** Frames that can add or settle a line of the person's inbox. */
 internal val Frame.mayChangeInbox: Boolean
     get() = when (this) {
         is Frame.Message -> message.isRequest || message.role == com.openmausbot.companion.core.Message.Role.USER
         is Frame.MessagePatch -> message.isRequest
-        is Frame.Notify -> notification.isBlocking
+        is Frame.Notify -> true
+        // The person read a chat, here or on another device.
+        is Frame.Unknown -> kind == "notifications.read"
         is Frame.BotDeleted, is Frame.RoomDeleted -> true
         else -> false
     }

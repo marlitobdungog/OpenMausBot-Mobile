@@ -103,6 +103,7 @@ data class InboxRow(
     val origin: InboxOrigin? = null,
     val text: String = "",
     val at: Double = 0.0,
+    val unread: Boolean = false,
     val card: OptionCard? = null,
     val secret: SecretRequest? = null,
     val signIn: SignInRequest? = null,
@@ -242,12 +243,41 @@ fun CompanionState.needsYou(inbox: InboxView?): List<NeedsYouItem> {
     return (loaded + flagged).sortedByDescending { it.at }
 }
 
+/** Something a bot reported that the person has not read. It waits on no answer. */
+private val InboxRow.isUnreadNews: Boolean get() = unread && tab == "info" && kind != "ask"
+
+/**
+ * These chats with the inbox's unread news marked on them. The computer files a
+ * routine's finished report as a line in the inbox and leaves its chat read, so
+ * without this the report is in the chat and nothing says so.
+ */
+fun CompanionState.withNews(inbox: InboxView?): CompanionState {
+    val news = inbox?.rows.orEmpty().filter { it.isUnreadNews }.mapNotNullTo(mutableSetOf()) { it.origin?.threadId }
+    if (news.isEmpty()) return this
+    fun List<BotTask>.marked() = map {
+        // A run's own chat is left out of the lists, but not while it holds something unread.
+        if (it.threadId in news) it.copy(unread = true, routineRunId = null) else it
+    }
+    return copy(
+        bots = bots.map { bot ->
+            val tasks = bot.tasks?.marked()
+            if (bot.threadId !in news && tasks == bot.tasks) bot
+            else bot.copy(unread = bot.unread || bot.threadId in news, tasks = tasks)
+        },
+        rooms = rooms.map { room ->
+            val tasks = room.tasks?.marked()
+            if (room.threadId !in news && tasks == room.tasks) room else room.copy(unread = true, tasks = tasks)
+        },
+    )
+}
+
 /**
  * Chats the app marks for the person: unread, or waiting on an answer. A
  * notification about any other chat has nothing left to show inside the app.
  */
 fun CompanionState.attentionThreadIds(inbox: InboxView?): Set<String> = buildSet {
-    bots.filter { it.hidden != true }.forEach { bot ->
+    val marked = withNews(inbox)
+    marked.bots.filter { it.hidden != true }.forEach { bot ->
         if (bot.tasks.orEmpty().any { it.unread != null }) {
             bot.visibleTasks.filter { it.unread == true }.mapTo(this, BotTask::threadId)
         } else if (bot.unread) {
@@ -255,7 +285,7 @@ fun CompanionState.attentionThreadIds(inbox: InboxView?): Set<String> = buildSet
         }
     }
     // A group has one mark for all its conversations.
-    rooms.filter(Room::unread).forEach { room ->
+    marked.rooms.filter(Room::unread).forEach { room ->
         add(room.threadId)
         room.tasks.orEmpty().mapTo(this, BotTask::threadId)
     }

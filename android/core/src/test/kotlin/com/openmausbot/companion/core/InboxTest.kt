@@ -61,6 +61,29 @@ class InboxTest {
     }
 
     @Test
+    fun unreadNewsMarksItsChatAndNothingElse() {
+        fun row(thread: String, kind: String = "result", tab: String = "info", unread: Boolean = true) =
+            InboxRow(id = "row-$thread", kind = kind, tab = tab, unread = unread, origin = InboxOrigin("b1", thread))
+        fun task(id: String, run: String? = null) = BotTask(id, id, 1.0, unread = false, routineRunId = run)
+        val state = CompanionState(
+            bots = listOf(
+                bot("b1", "main").copy(tasks = listOf(task("main"), task("report"), task("run", run = "r1"), task("read"))),
+                bot("b2", "other"),
+            ),
+        )
+        val inbox = InboxView(listOf(
+            row("report"), row("run"), row("read", unread = false), row("main", kind = "ask", tab = "needs-you"),
+        ))
+
+        val marked = state.withNews(inbox)
+        val tasks = marked.bots.first().visibleTasks
+        assertEquals(listOf("report", "run"), tasks.filter { it.unread == true }.map { it.threadId })
+        assertEquals(state.bots.last(), marked.bots.last())
+        assertEquals(setOf("main", "report", "run"), state.attentionThreadIds(inbox))
+        assertEquals(state, state.withNews(null))
+    }
+
+    @Test
     fun anOlderComputerFallsBackToLoadedCardsAndWaitingFlags() {
         val state = CompanionState(
             bots = listOf(bot("b1", "t1").copy(tasks = listOf(
