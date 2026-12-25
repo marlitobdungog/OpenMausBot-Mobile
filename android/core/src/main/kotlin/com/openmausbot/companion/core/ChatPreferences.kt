@@ -9,13 +9,13 @@ import kotlinx.serialization.encodeToString
 enum class ActivityDetail(val wireValue: String, val label: String, val caption: String) {
     FULL("full", "Full", "Every step a bot takes."),
     REDUCED("reduced", "Reduced", "Steps fold into one line. Failures always show."),
-    HIDDEN("hidden", "Hidden", "No activity, only messages."),
+    HIDDEN("hidden", "Hidden", "No steps, failed ones included. A finished answer keeps them behind \"Worked for\"."),
     ;
 
     companion object {
-        /** Until the person picks one, steps stay folded: a long run would bury the answer. */
+        /** Until the person picks one, steps stay out of the way, as the web app has them. */
         fun fromWire(value: String?): ActivityDetail =
-            entries.firstOrNull { it.wireValue == value } ?: REDUCED
+            entries.firstOrNull { it.wireValue == value } ?: HIDDEN
     }
 }
 
@@ -150,30 +150,30 @@ internal fun previewText(message: Message): String = when (message.kind) {
     Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 
-/**
- * Rows the harness writes about a turn rather than in it: tool chips and, since
- * Phase 0, the digest and compaction receipts. Hidden together, because a reader
- * who turned activity off does not want the summary of exactly those calls either.
- * Port of `isActivityReceipt` in `ChatPreferences.swift`.
- */
-fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
-    Message.Kind.ACTIVITY, Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
-    else -> false
-}
-
 /** What the harness itself says in an activity line. These are messages to the person, not steps. */
 private val HARNESS_LINES = listOf("notice:", "recovery:", "stopped:", "error:")
 
-/** A step the bot took that did not fail. Links to other chats and harness lines are not steps. */
-private fun isFoldableStep(message: Message): Boolean =
-    message.kind == Message.Kind.ACTIVITY && message.tool?.ok != false &&
+/**
+ * A step the bot took, failed or not. Links to other chats, harness lines and rows that ask the
+ * person to set something up are not steps. The web app's rule (`quietRow` in `chat-bubble.ts`).
+ */
+private fun isStep(message: Message): Boolean =
+    message.kind == Message.Kind.ACTIVITY &&
         message.threadRef == null && message.comm == null &&
+        message.tool?.setup != true && message.tool?.claudeUpdate != true &&
         HARNESS_LINES.none { message.tool?.name.orEmpty().startsWith(it) }
 
+/** A step this detail level puts away: any step when hidden, one that did not fail when reduced. */
+private fun putsAway(message: Message, detail: ActivityDetail): Boolean = when (detail) {
+    ActivityDetail.FULL -> false
+    ActivityDetail.REDUCED -> isStep(message) && message.tool?.ok != false
+    ActivityDetail.HIDDEN -> isStep(message)
+}
+
 /**
- * Fold a transcript to the selected activity detail. In reduced mode a finished turn keeps its
- * steps and narration behind one line, and steps outside one fold into runs; failed steps are
- * never folded. Hidden mode intentionally removes all activity, including failures.
+ * Fold a transcript to the selected activity detail. Unless it is full, a finished turn keeps its
+ * steps and narration behind one line. Steps outside one fold into runs in reduced mode, where
+ * failed steps are never folded; hidden mode drops them, failures included.
  */
 fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<TranscriptRow> {
     // Only a server completion marker makes narration foldable. Legacy and
@@ -186,7 +186,7 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
     for (message in messages) {
         if (message.role == Message.Role.USER) lastUserAt = message.at
         val turnId = message.turnId?.takeIf { it.isNotEmpty() } ?: continue
-        val step = detail == ActivityDetail.REDUCED && isFoldableStep(message)
+        val step = putsAway(message, detail)
         if (message.role != Message.Role.BOT || (message.kind != Message.Kind.TEXT && !step)) continue
         // A routine's report is an answer, whatever turn it arrived beside.
         if (message.automation != null) continue
@@ -218,9 +218,9 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
             if (turn != null) {
                 flush()
                 add(turn)
-            } else if (message.id in hiddenIds || (detail == ActivityDetail.HIDDEN && isActivityReceipt(message))) {
-                // The reversible turn fold owns its work; Hidden owns tools.
-            } else if (detail != ActivityDetail.REDUCED || !isFoldableStep(message)) {
+            } else if (message.id in hiddenIds || (detail == ActivityDetail.HIDDEN && isStep(message))) {
+                // The reversible turn fold owns its work; Hidden owns loose steps.
+            } else if (!putsAway(message, detail)) {
                 flush()
                 add(TranscriptRow.Single(message))
             } else {

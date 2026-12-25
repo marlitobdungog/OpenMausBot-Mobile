@@ -57,7 +57,36 @@ class TranscriptPresentationTest {
             transcriptRows(messages.dropLast(1), ActivityDetail.REDUCED).map { it.id },
         )
         assertEquals(listOf("user", "s1", "turn.t", "s2", "bad", "s3", "answer"), transcriptRows(messages, ActivityDetail.FULL).map { it.id })
-        assertEquals(listOf("user", "turn.t", "answer"), transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
+        val hidden = transcriptRows(messages, ActivityDetail.HIDDEN)
+        assertEquals(listOf("user", "turn.t", "answer"), hidden.map { it.id })
+        assertEquals(
+            listOf("s1", "note", "s2", "bad", "s3"),
+            assertIs<TranscriptRow.AssistantTurn>(hidden[1]).items.map { it.id },
+        )
+        assertEquals(
+            listOf("user", "note"),
+            transcriptRows(messages.dropLast(1), ActivityDetail.HIDDEN).map { it.id },
+        )
+    }
+
+    @Test
+    fun hiddenDropsStepsButKeepsWhatThePersonNeedsToSee() {
+        val row = """"role":"bot","kind":"activity","at":1000"""
+        val messages = messages("""
+            [
+              {"id":"search",$row,"tool":{"name":"ToolSearch","ok":true}},
+              {"id":"open",$row,"tool":{"name":"mcp__browser__agent_browser_open","ok":false}},
+              {"id":"wait",$row,"tool":{"name":"Waiting for the browser: Alice is using it","ok":true},"threadRef":{"botId":"b","threadId":"t","title":"Shopee"}},
+              {"id":"notice",$row,"tool":{"name":"notice: Usage limit is near","ok":true}},
+              {"id":"stopped",$row,"tool":{"name":"stopped: Stopped","ok":true}},
+              {"id":"signin",$row,"tool":{"name":"Claude","ok":false,"setup":true}},
+              {"id":"failed",$row,"tool":{"name":"error: engine missing","ok":false}}
+            ]
+        """)
+        assertEquals(
+            listOf("wait", "notice", "stopped", "signin", "failed"),
+            transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id },
+        )
     }
 
     @Test
