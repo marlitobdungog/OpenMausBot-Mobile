@@ -363,7 +363,7 @@ class TactileActionTest {
                 TactileAction.OPEN_SEARCH_RESULT to HapticCue.SELECT,
                 TactileAction.START_NEW_GROUP to HapticCue.SELECT,
                 TactileAction.TOGGLE_GROUP_MEMBER to HapticCue.SELECT,
-                TactileAction.OPEN_UPDATES to HapticCue.SELECT,
+                TactileAction.TOGGLE_SECTION to HapticCue.SELECT,
                 TactileAction.OPEN_SEARCH to HapticCue.SELECT,
                 TactileAction.CREATE_BOT_SUCCESS to HapticCue.SUCCESS,
                 TactileAction.CREATE_GROUP_SUCCESS to HapticCue.SUCCESS,

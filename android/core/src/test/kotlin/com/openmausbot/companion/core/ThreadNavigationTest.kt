@@ -45,7 +45,7 @@ class ThreadNavigationTest {
         assertEquals(listOf("a", "b"), grouped.threadGroups("  RESEARCH ").single().tasks.map { it.threadId })
         assertEquals(listOf("a"), grouped.threadGroups("reading").single().tasks.map { it.threadId })
         assertEquals(listOf("b"), grouped.threadGroups("finished").single().tasks.map { it.threadId })
-        assertEquals("Untitled thread", grouped.threadGroups("untitled").single().tasks.single().displayTitle)
+        assertEquals("Untitled chat", grouped.threadGroups("untitled").single().tasks.single().displayTitle)
         assertTrue(grouped.threadGroups("nothing").isEmpty())
     }
 
@@ -229,7 +229,7 @@ class ThreadNavigationTest {
         val legacy = bot.copy(unread = true, busy = true)
         val thread = legacy.threadGroups().single().tasks.single()
         assertEquals("current", thread.threadId)
-        assertEquals("Untitled thread", thread.displayTitle)
+        assertEquals("Untitled chat", thread.displayTitle)
         assertTrue(thread.demandsAttention())
         assertTrue(bot.copy(tasks = emptyList()).threadGroups().isEmpty())
         assertTrue(bot.copy(tasks = listOf(task("run").copy(routineRunId = "internal"))).threadGroups().isEmpty())

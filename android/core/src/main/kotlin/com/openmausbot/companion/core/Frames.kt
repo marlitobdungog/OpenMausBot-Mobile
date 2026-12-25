@@ -72,6 +72,19 @@ val Frame.threadId: String?
         else -> null
     }
 
+/** Frames that can add or settle something waiting on the person. */
+internal val Frame.mayChangeInbox: Boolean
+    get() = when (this) {
+        is Frame.Message -> message.isRequest || message.role == com.openmausbot.companion.core.Message.Role.USER
+        is Frame.MessagePatch -> message.isRequest
+        is Frame.Notify -> notification.isBlocking
+        is Frame.BotDeleted, is Frame.RoomDeleted -> true
+        else -> false
+    }
+
+private val com.openmausbot.companion.core.Message.isRequest: Boolean
+    get() = card != null || secret != null || signIn != null
+
 object FrameSerializer : KSerializer<Frame> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("Frame")
 

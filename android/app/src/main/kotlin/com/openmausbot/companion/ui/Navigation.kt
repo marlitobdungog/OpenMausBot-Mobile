@@ -12,10 +12,10 @@ import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.target
 
 /**
- * Where the app can be. Five places, one stack, no dependency.
+ * Where the app can be. Three tabs, one stack, no dependency.
  *
  * `androidx.navigation-compose` would add a library, a graph DSL and an argument
- * encoding to express roster ⇄ chat ⇄ settings ⇄ routines — CONTRIBUTING asks not
+ * encoding to express tabs ⇄ chat ⇄ settings — CONTRIBUTING asks not
  * to add a dependency where a short module will do, and this is the short module.
  *
  * A chat is addressed by its owner rather than by a captured `Chat`: the record
@@ -26,15 +26,22 @@ import com.openmausbot.companion.core.target
  * not.
  */
 sealed interface Destination {
-    data object Roster : Destination
+    /** The three places the bottom bar leads to. */
+    sealed interface Tab : Destination
+
+    /** The Chats tab, and the bottom of every stack. */
+    data object Roster : Tab
+
+    /** Scheduled work and what came of it. */
+    data object Routines : Tab
+
+    /** Everything that is set up once: connected apps, voice, settings. */
+    data object Tools : Tab
+
     data object Settings : Destination
 
-    /** Settings → Workspace → Tasks & Routines. */
-    data object Routines : Destination
-
-    /** Settings → Workspace → Connected Apps. */
     data object ConnectedApps : Destination
-    /** Settings → Voice: the computer's voice key, set from the phone. */
+    /** The computer's voice key, set from the phone. */
     data object Voice : Destination
 
     /** A bot's computer, watch-only. Addressed by bot id for the same reason. */
@@ -103,6 +110,11 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
             }
         }
 
+    /** Chats stays underneath the other tabs, so back leads there before it leaves the app. */
+    fun selectTab(tab: Destination.Tab) {
+        stack = if (tab == Destination.Roster) listOf(tab) else listOf(Destination.Roster, tab)
+    }
+
     fun resetToRoster() {
         stack = listOf(Destination.Roster)
     }
@@ -141,6 +153,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
         private const val ROSTER = "roster"
         private const val SETTINGS = "settings"
         private const val ROUTINES = "routines"
+        private const val TOOLS = "tools"
         private const val CONNECTED_APPS = "connected-apps"
         private const val VOICE = "voice"
         private const val THREAD = "thread:"
@@ -154,6 +167,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 Destination.Roster -> ROSTER
                 Destination.Settings -> SETTINGS
                 Destination.Routines -> ROUTINES
+                Destination.Tools -> TOOLS
                 Destination.ConnectedApps -> CONNECTED_APPS
                 Destination.Voice -> VOICE
                 is Destination.Thread -> THREAD + it.threadId
@@ -171,6 +185,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 it == ROSTER -> Destination.Roster
                 it == SETTINGS -> Destination.Settings
                 it == ROUTINES -> Destination.Routines
+                it == TOOLS -> Destination.Tools
                 it == CONNECTED_APPS -> Destination.ConnectedApps
                 it == VOICE -> Destination.Voice
                 it.startsWith(THREAD) -> Destination.Thread(it.removePrefix(THREAD))

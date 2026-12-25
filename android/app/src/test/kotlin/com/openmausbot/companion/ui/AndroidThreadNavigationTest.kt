@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -221,9 +222,9 @@ class AndroidThreadNavigationTest {
         mount {
             TaskSheet(Chat.BotChat(fixture), onDismiss = { dismissed++ }, onSelectTask = { selected = it })
         }
-        compose.onNodeWithContentDescription("New thread").performClick()
+        compose.onNodeWithContentDescription("New chat").performClick()
         waitForError()
-        compose.onNodeWithText("${fixture.name}'s threads").assertIsDisplayed()
+        compose.onNodeWithText("${fixture.name}'s chats").assertIsDisplayed()
         compose.onNodeWithText(unavailable).assertIsDisplayed()
         assertEquals(0, dismissed)
         assertNull(selected)
@@ -233,12 +234,12 @@ class AndroidThreadNavigationTest {
     @Test
     fun `a failed rename preserves the edited title in the dialog`() {
         mount { TaskSheet(Chat.BotChat(fixture), onDismiss = {}, onSelectTask = {}) }
-        compose.onNodeWithContentDescription("Rename Second thread").performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("Keep these release notes")
+        choose("Rename", "Second thread")
+        compose.onNode(hasSetTextAction() and hasText("Title")).performTextReplacement("Keep these release notes")
         compose.onNodeWithText("Save").performClick()
         waitForError()
-        compose.onNodeWithText("Rename thread").assertIsDisplayed()
-        compose.onNode(hasSetTextAction()).assertTextContains("Keep these release notes")
+        compose.onNodeWithText("Rename chat").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Title")).assertTextContains("Keep these release notes")
         val request = requests.single { it.method == "PATCH" }
         assertEquals("/api/bots/${fixture.id}/tasks/second", request.path)
         assertEquals("""{"title":"Keep these release notes"}""", request.body.readUtf8())
@@ -248,7 +249,7 @@ class AndroidThreadNavigationTest {
     @Test
     fun `archiving a thread patches a timestamp and the sheet reports failure`() {
         mount { TaskSheet(Chat.BotChat(fixture), onDismiss = {}, onSelectTask = {}) }
-        compose.onNodeWithContentDescription("Archive First thread").performClick()
+        choose("Archive", "First thread")
         compose.waitUntil(5_000) {
             requests.any { it.method == "PATCH" && it.path == "/api/bots/${fixture.id}/tasks/first" }
         }
@@ -257,7 +258,7 @@ class AndroidThreadNavigationTest {
         }.body.readUtf8()
         assertTrue(Regex("""\{"archivedAt":\d+(\.\d+)?}""").matches(body), body)
         waitForError()
-        compose.onNodeWithText("${fixture.name}'s threads").assertIsDisplayed()
+        compose.onNodeWithText("${fixture.name}'s chats").assertIsDisplayed()
     }
 
     @Test
@@ -279,12 +280,12 @@ class AndroidThreadNavigationTest {
             )
         }
 
-        compose.onNodeWithContentDescription("Delete First thread").performClick()
+        choose("Delete", "First thread")
         compose.onNodeWithText("Delete First thread?").assertIsDisplayed()
         assertTrue(requests.none { it.method == "DELETE" })
         compose.onNodeWithText("Cancel").performClick()
         assertTrue(requests.none { it.method == "DELETE" })
-        compose.onNodeWithContentDescription("Delete First thread").performClick()
+        choose("Delete", "First thread")
         compose.onNodeWithText("Delete", substring = false).performClick()
         waitForError()
         assertEquals(0, deletedCurrent)
@@ -308,7 +309,7 @@ class AndroidThreadNavigationTest {
         mount {
             TaskSheet(Chat.BotChat(fixture), onDismiss = {}, onSelectTask = {}, nowMillis = { clock })
         }
-        compose.onNodeWithContentDescription("Snooze First thread").performClick()
+        choose("Snooze", "First thread")
         compose.onNodeWithText(SnoozeRules.UNTIL_SIX_PM).assertIsDisplayed()
         // This is deliberately not Compose state: time passes without a
         // server event or recomposition while the dialog remains open.
@@ -334,7 +335,7 @@ class AndroidThreadNavigationTest {
             TaskSheet(Chat.BotChat(fixture), onDismiss = {}, onSelectTask = {})
         }
 
-        compose.onNodeWithContentDescription("Snooze First thread").performClick()
+        choose("Snooze", "First thread")
         compose.onNodeWithText("Until new activity").assertIsDisplayed()
 
         val working = fixture.copy(tasks = fixture.tasks!!.map {
@@ -343,7 +344,7 @@ class AndroidThreadNavigationTest {
         compose.waitUntil(5_000) { frames.subscriptionCount.value > 0 }
         compose.runOnIdle { frames.tryEmit(StreamFrame(Frame.Bot(working), seq = 2)) }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Stop this thread before snoozing it.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Stop this chat before snoozing it.").fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(compose.onAllNodesWithText("Until new activity").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText("Until 6 PM").fetchSemanticsNodes().isEmpty())
@@ -385,6 +386,12 @@ class AndroidThreadNavigationTest {
         compose.runOnIdle { scene.session.connect() }
         compose.waitUntil(5_000) { scene.session.state.value.bot(bot.id) != null }
         compose.waitForIdle()
+    }
+
+    /** A chat's actions sit behind its own menu. */
+    private fun choose(action: String, title: String) {
+        compose.onNodeWithContentDescription("Options for $title").performClick()
+        compose.onNodeWithText(action).performClick()
     }
 
     private fun waitForError() {

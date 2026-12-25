@@ -27,7 +27,7 @@ class TaskRulesTest {
 
     @Test
     fun `an empty title reads as untitled rather than blank`() {
-        assertEquals("Untitled thread", TaskRules.title(task("t1", "")))
+        assertEquals("Untitled chat", TaskRules.title(task("t1", "")))
         assertEquals("Research", TaskRules.title(task("t1", "Research")))
     }
 
@@ -153,8 +153,7 @@ class TaskRulesTest {
         val subject = bot(listOf(running, idle), busy = true)
         assertTrue(TaskRules.canCreate(subject))
         assertTrue(TaskDialogRules.createEnabled(Chat.BotChat(subject)))
-        assertTrue(ChatActions.sheet(Chat.BotChat(subject), hasPendingApproval = true, canAddAttachment = true)
-            .single { it.id == ChatActionId.NEW_TASK }.enabled)
+        assertTrue(ChatActions.canStartChat(Chat.BotChat(subject), hasPendingApproval = true))
         assertTrue(TaskRules.canSwitch(idle, subject))
         assertTrue(TaskRules.canDelete(idle, subject))
         assertFalse(TaskRules.canDelete(running, subject))
@@ -232,7 +231,6 @@ class TaskRulesTest {
         assertTrue(TaskRules.isCurrent(task("t1"), room))
         assertTrue(TaskRules.canSwitch(task("t2"), room))
         assertTrue(TaskRules.canDelete(task("t2"), room))
-        assertEquals("Group threads", TaskRules.subtitle(room))
     }
 }
 

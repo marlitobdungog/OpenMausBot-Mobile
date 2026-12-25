@@ -193,8 +193,13 @@ private const val QUARTER = 90f
  * a see-through bubble shows the seam.
  */
 object BubbleColor {
-    /** What you said. The mascot palette's blue, not the system's. */
-    val mine: Color = Color(MausPalette.argb("blue"))
+    private val mineDark = Color(0xFF23405F)
+    private val mineLight = Color(0xFF1F5FA6)
+
+    /** What you said: quiet blue, so the bot's answer stays the brightest thing on screen. */
+    val mine: Color
+        @Composable get() =
+            if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) mineDark else mineLight
     val mineText: Color = Color.White
 
     private val theirsDark = Color(0xFF262629)

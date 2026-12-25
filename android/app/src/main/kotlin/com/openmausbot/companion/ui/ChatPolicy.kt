@@ -3,12 +3,10 @@ package com.openmausbot.companion.ui
 import com.openmausbot.companion.core.AttachedMessageContent
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Chat
-import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.OptionCard
-import com.openmausbot.companion.core.PendingApproval
 import com.openmausbot.companion.core.Reaction
 import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.Session
@@ -150,30 +148,14 @@ object SearchPolicy {
 
     fun decide(raw: String): Decision =
         if (raw.trim().length >= MIN_LENGTH) Decision.Remote(raw) else Decision.Clear
-
-    /** Local filter: name, role chip, preview — case-insensitive, like iOS. */
-    fun matches(summary: ChatSummary, query: String): Boolean {
-        if (query.isEmpty()) return true
-        return summary.chat.name.contains(query, ignoreCase = true) ||
-            summary.chat.subtitle.contains(query, ignoreCase = true) ||
-            summary.preview.contains(query, ignoreCase = true)
-    }
-
-    fun filter(summaries: List<ChatSummary>, query: String): List<ChatSummary> =
-        if (query.isEmpty()) summaries else summaries.filter { matches(it, query) }
 }
 
 /**
- * Everything the composer's + can do — the port of `plusActions` in
- * `ios/App/ChatView.swift`.
- *
- * One list, one door. The name pill stopped being a second one when it became
- * the way into an agent's profile, so every action lives here, including both
- * export formats. The computer and interrupt remain bot ideas; non-DM rooms
- * with a task list get the same task controls as an agent. Exporting is not a
- * bot idea — a room has a transcript like anything else.
+ * What the composer's + holds: things to add to the message, things to do with
+ * the transcript, and stopping the bot. Which chat you are in and who you are
+ * talking to belong to the header ([ChatHeader]).
  */
-enum class ChatActionId { PHOTOS, FILES, NEW_TASK, TASKS, WATCH_COMPUTER, SETTINGS, SHARE_MARKDOWN, SHARE_JSON, INTERRUPT }
+enum class ChatActionId { PHOTOS, FILES, SHARE_MARKDOWN, SHARE_JSON, INTERRUPT, CALL, WATCH_COMPUTER, OVERVIEW, SETTINGS }
 
 data class ChatAction(
     val id: ChatActionId,
@@ -186,19 +168,11 @@ data class ChatAction(
 
 object ChatActions {
     /**
-     * What the + opens, in the Swift's order.
-     *
-     * [hasPendingApproval] is deliberately without a default: it is read only by
-     * the channel's "New task", and a call site that forgot it would offer a
-     * fresh thread over the one question on screen that only a person can
-     * answer.
+     * What the + opens. [canAddAttachment] is false at the four-item cap and
+     * while a send or an import is in flight.
      */
-    fun sheet(chat: Chat, hasPendingApproval: Boolean, canAddAttachment: Boolean): List<ChatAction> {
-        val bot = (chat as? Chat.BotChat)?.bot
+    fun sheet(chat: Chat, canAddAttachment: Boolean): List<ChatAction> {
         val out = mutableListOf<ChatAction>()
-        // Attachments first, for a bot and a room alike — the order of iOS's
-        // `plusActions`. [canAddAttachment] is false at the four-item cap and
-        // while a send or an import is in flight.
         out += ChatAction(
             id = ChatActionId.PHOTOS,
             title = "Photo Library",
@@ -211,55 +185,17 @@ object ChatActions {
             subtitle = "Add a document from Files",
             enabled = canAddAttachment,
         )
-        if (bot != null) {
-            out += ChatAction(
-                id = ChatActionId.NEW_TASK,
-                title = "New thread",
-                subtitle = "Start a fresh thread with ${bot.name}",
-                enabled = TaskRules.canCreate(bot),
-            )
-            out += ChatAction(
-                id = ChatActionId.TASKS,
-                title = "Threads",
-                subtitle = "Switch, rename or remove one",
-            )
-            out += ChatAction(
-                id = ChatActionId.SETTINGS,
-                title = "Bot settings",
-                subtitle = "Model, profile, voice and notifications",
-            )
-            out += ChatAction(
-                id = ChatActionId.WATCH_COMPUTER,
-                title = "Watch computer",
-                subtitle = "Live view of what ${bot.name} is doing",
-            )
-        } else if (chat.supportsTasks) {
-            out += ChatAction(
-                id = ChatActionId.NEW_TASK,
-                title = "New thread",
-                subtitle = "Start a fresh conversation in ${chat.name}",
-                // iOS: `disabled: current.busy || hasPendingApproval`, on the room
-                // branch only — a channel waiting on an answer does not get a
-                // second thread started over it.
-                enabled = !chat.busy && !hasPendingApproval,
-            )
-            out += ChatAction(
-                id = ChatActionId.TASKS,
-                title = "Threads",
-                subtitle = "Switch, rename or remove one",
-            )
-        }
         out += ChatAction(
             id = ChatActionId.SHARE_MARKDOWN,
             title = "Share transcript",
-            subtitle = "This thread as Markdown",
+            subtitle = "This chat as Markdown",
         )
         out += ChatAction(
             id = ChatActionId.SHARE_JSON,
             title = "Share as JSON",
             subtitle = "Structured transcript data",
         )
-        if (chat.busy && bot != null) {
+        if (chat.busy && chat is Chat.BotChat) {
             out += ChatAction(
                 id = ChatActionId.INTERRUPT,
                 title = "Interrupt",
@@ -269,89 +205,36 @@ object ChatActions {
         }
         return out
     }
-}
 
-/**
- * How the roster arranges itself — the port of `ios/App/ChatListView.swift`.
- *
- * Messages-shaped: your groups across the top, every bot below, and a floating
- * bar at the bottom whose pill is Updates. Which chats are rows and which are
- * tiles is decided here rather than in the composable, because it is a rule and
- * not a layout.
- */
-object RosterLayout {
-    /**
-     * What a search shows: every kind of chat the query matches. Only a search
-     * asks — an unsearched roster is assembled section by section from the
-     * fleet's own partition, so there is no list to filter there.
-     */
-    fun rows(summaries: List<ChatSummary>, query: String): List<ChatSummary> =
-        SearchPolicy.filter(summaries, query)
-
-    /**
-     * Whether the unsearched roster has any row at all. Rooms live in the strip
-     * and tiles are not rows, so "no bots yet" is about bots — which is also
-     * what the empty state says.
-     */
-    fun listsAnyBot(summaries: List<ChatSummary>): Boolean =
-        summaries.any { it.chat is Chat.BotChat }
-
-    /** The strip is part of the roster, not of a search result. */
-    fun showsGroups(query: String): Boolean = query.isEmpty()
-
-    /**
-     * The chats a pending approval is waiting in — what puts "Waiting on you" on a
-     * row. [pending] is passed in because [CompanionState.pendingApprovals] walks
-     * every thread's transcript and the screen already holds the answer.
-     */
-    fun waitingChats(state: CompanionState, pending: List<PendingApproval>): Set<String> =
-        pending.mapNotNullTo(mutableSetOf()) {
-            ThreadResolution.chatOrNull(state, it.threadId)?.id
-        }
-
-    /** The first two of these are the faces a group tile stacks. */
-    fun memberBots(state: CompanionState, room: Room): List<Bot> =
-        room.memberIds.mapNotNull { state.bot(it) }
-
-    /** The header's second line: who this phone is paired with, and how it is doing. */
-    fun headerSubtitle(connectionName: String?, status: Session.Status): String {
-        val name = connectionName ?: NOT_PAIRED
-        return when (status) {
-            Session.Status.Live -> "$name · connected"
-            Session.Status.Connecting -> "$name · connecting…"
-            is Session.Status.Offline -> "$name · offline"
-            Session.Status.Unauthorized -> "$name · unpaired"
-            // The one branch that drops the name: unpaired has no computer to name.
-            Session.Status.Unpaired -> NOT_PAIRED
-        }
+    /** The header's ⋮. A room has no computer, profile or voice, so it has no menu either. */
+    fun menu(chat: Chat): List<ChatAction> = if (chat !is Chat.BotChat) {
+        emptyList()
+    } else {
+        listOf(
+            ChatAction(ChatActionId.CALL, "Call", "Talk to ${chat.name}"),
+            ChatAction(ChatActionId.WATCH_COMPUTER, "Watch computer", "Live view of what ${chat.name} is doing"),
+            ChatAction(ChatActionId.OVERVIEW, "What this bot does", "Its job, tools and limits"),
+            ChatAction(ChatActionId.SETTINGS, "Bot settings", "Model, profile, voice and notifications"),
+        )
     }
 
     /**
-     * A section heading. Uppercased by the invariant rules, which is what Swift's
-     * `uppercased()` does — a reader in `tr-TR` must still read BOTS, not BOTS
-     * spelled with a dotted capital.
+     * Whether a fresh chat may start here. A group waiting on an answer does not
+     * get a second chat started over the one question only a person can settle.
      */
-    fun sectionLabel(text: String): String = text.uppercase()
-
-    private const val NOT_PAIRED = "Not paired"
+    fun canStartChat(chat: Chat, hasPendingApproval: Boolean): Boolean = when (chat) {
+        is Chat.BotChat -> TaskRules.canCreate(chat.bot)
+        is Chat.RoomChat -> chat.supportsTasks && !chat.busy && !hasPendingApproval
+    }
 }
 
-/**
- * The floating bar's two faces: Updates beside the two round actions, or the
- * search field beside Cancel (`bottomBar` in `ios/App/ChatListView.swift`).
- *
- * Cancel takes the query with it, which is what returns the list to bots-only and
- * puts the groups strip back — so the two are one state, not two.
- */
+/** The chat list's search: closed, or open with what has been typed. Cancel takes both. */
 data class RosterBar(val searchOpen: Boolean = false, val query: String = "") {
     fun openSearch(): RosterBar = copy(searchOpen = true)
 
     fun cancelSearch(): RosterBar = RosterBar(searchOpen = false, query = "")
 
     fun typed(text: String): RosterBar = copy(query = text)
-
-    /** iOS clears the field without closing it; Cancel is what closes it. */
-    fun clearQuery(): RosterBar = copy(query = "")
 }
 
 /** How much visual weight an approval option carries. */
@@ -477,6 +360,7 @@ object MessageActions {
             ?.joinToString("\n\n")
         // A tool chip is context, a screenshot is pixels, a digest is a log line.
         Message.Kind.ACTIVITY, Message.Kind.SCREEN, Message.Kind.DIGEST -> null
+        Message.Kind.SECRET, Message.Kind.SIGNIN -> null
         Message.Kind.COMPACTION -> message.compaction?.summary ?: message.text?.takeIf { it.isNotBlank() }
     }
 
@@ -555,8 +439,8 @@ object SlashCommands {
         ),
         SlashCommand(
             id = SlashCommandId.TASKS,
-            title = "/threads",
-            description = "View and manage threads",
+            title = "/chats",
+            description = "View and manage chats",
             effect = SlashEffect.OpenTasks,
         ),
         SlashCommand(

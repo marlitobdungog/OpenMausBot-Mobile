@@ -144,6 +144,8 @@ internal fun previewText(message: Message): String = when (message.kind) {
     Message.Kind.SCREEN -> "Screenshot"
     Message.Kind.DIGEST -> ""
     Message.Kind.COMPACTION -> message.compaction?.chipText ?: message.text.orEmpty()
+    Message.Kind.SECRET -> message.secret?.label ?: message.text.orEmpty()
+    Message.Kind.SIGNIN -> message.signIn?.let { it.instruction ?: it.site } ?: message.text.orEmpty()
     Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 

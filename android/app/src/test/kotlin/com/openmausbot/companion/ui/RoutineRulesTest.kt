@@ -36,11 +36,62 @@ class RoutineRulesTest {
     private val en = Locale.US
 
     @Test
-    fun `routine copy distinguishes fresh context from the shared results thread`() {
-        assertEquals("Routine = scheduled work with one results thread", RoutineRules.HEADER_ROUTINE)
+    fun `a routine is a problem only while its latest finished run failed`() {
+        val daily = routine("daily")
+        val fixed = routine("fixed")
+        val off = routine("off").copy(enabled = false)
+        val groups = RoutineRules.groups(
+            listOf(fixed, off, daily),
+            listOf(
+                run("daily", "completed", at = 1.0),
+                run("daily", "missed", at = 2.0),
+                run("daily", "running", at = 3.0),
+                run("fixed", "failed", at = 1.0),
+                run("fixed", "completed", at = 2.0),
+            ),
+        )
+        assertEquals(listOf("daily" to 2.0), groups.problems.map { it.routine.id to it.run.scheduledFor })
+        assertEquals(listOf(fixed), groups.comingUp)
+        assertEquals(listOf(off), groups.off)
+    }
+
+    @Test
+    fun `a problem names what happened, when and why`() {
+        val at = 1_767_258_000_000.0
+        val now = at.toLong() + 60_000
+        val stamp = RelativeStamp.near(at, now, utc, en)
+        assertTrue(stamp.startsWith("today "), stamp)
+        val failed = run("r", "failed", at).copy(error = "No network\nstack trace")
+        assertEquals("Failed $stamp: No network", RoutineRules.problem(failed, now, utc, en))
+        assertEquals("Missed $stamp", RoutineRules.problem(run("r", "missed", at), now, utc, en))
+        assertEquals("Next run $stamp", RoutineRules.nextRun(routine("r").copy(nextRunAt = at), now, utc, en))
+        assertNull(RoutineRules.nextRun(routine("r"), now, utc, en))
+    }
+
+    @Test
+    fun `a nearby time is said by its day, a far one by its date`() {
+        val now = 1_767_258_000_000L // 1 Jan 2026, 09:00 UTC
+        val day = 86_400_000.0
+        fun near(days: Int) = RelativeStamp.near(now + days * day, now, utc, en).substringBefore(" 9")
+        assertEquals(listOf("yesterday", "today", "tomorrow", "Jan 4,"), listOf(-1, 0, 1, 3).map(::near))
+        assertTrue("2025" in RelativeStamp.near(now - 9 * day, now, utc, en))
+    }
+
+    private fun routine(id: String) = Routine(
+        id = id, name = id, prompt = "p", botId = "b", runOn = "maus", enabled = true,
+        schedule = RoutineSchedule.daily("09:00", listOf(1)), durationMinutes = 30, createdAt = 0.0, updatedAt = 0.0,
+    )
+
+    private fun run(routineId: String, status: String, at: Double) = RoutineRun(
+        id = "$routineId-$at", routineId = routineId, routineName = routineId, botId = "b", runOn = "maus",
+        scheduledFor = at, status = status, manual = false, createdAt = at,
+    )
+
+    @Test
+    fun `routine copy distinguishes fresh context from the shared results chat`() {
         for (footer in listOf(RoutineRules.SCHEDULE_FOOTER, RoutineRules.INTERVAL_SCHEDULE_FOOTER)) {
             assertTrue(footer.contains("fresh context"))
-            assertTrue(footer.contains("Results collect in one thread"))
+            assertTrue(footer.contains("Results collect in one chat"))
             assertTrue(footer.contains("full run logs remain available"))
         }
         assertTrue(RoutineRules.INTERVAL_SCHEDULE_FOOTER.contains("skipped instead of queued"))
@@ -192,11 +243,11 @@ class RoutineRulesTest {
         val routine = routine(schedule = RoutineSchedule.daily("09:00", listOf(1, 2, 3, 4, 5)))
 
         assertEquals(
-            "Scout · Weekdays at 09:00 · This computer",
+            "Scout · Weekdays at 09:00",
             RoutineRules.routineSubtitle(routine, "Scout", utc, en),
         )
         assertEquals(
-            "Deleted agent · Weekdays at 09:00 · This computer",
+            "Deleted agent · Weekdays at 09:00",
             RoutineRules.routineSubtitle(routine, null, utc, en),
         )
     }

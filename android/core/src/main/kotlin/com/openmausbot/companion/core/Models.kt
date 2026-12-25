@@ -226,9 +226,13 @@ data class Message(
     /** Completed provider turns can fold narration without guessing which reply is final. */
     val turnId: String? = null,
     val turnTerminal: Boolean? = null,
+    /** `kind == SECRET`: a password or key the bot is waiting for. Never holds the value. */
+    val secret: SecretRequest? = null,
+    /** `kind == SIGNIN`: a site to sign in to, or one step to do by hand. */
+    val signIn: SignInRequest? = null,
 ) {
     @Serializable(with = MessageKindSerializer::class)
-    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, UNKNOWN }
+    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, SECRET, SIGNIN, UNKNOWN }
 
     @Serializable(with = MessageRoleSerializer::class)
     enum class Role { BOT, USER }
@@ -244,6 +248,8 @@ object MessageKindSerializer : KSerializer<Message.Kind> {
         "screen" -> Message.Kind.SCREEN
         "digest" -> Message.Kind.DIGEST
         "compaction" -> Message.Kind.COMPACTION
+        "secret" -> Message.Kind.SECRET
+        "signin" -> Message.Kind.SIGNIN
         else -> Message.Kind.UNKNOWN
     }
 
@@ -423,6 +429,8 @@ data class Bot(
     val activeLeafId: String? = null,
     val hasMore: Boolean? = null,
     val projects: List<BotProject>? = null,
+    /** The bot's own Main chat, always listed first. Older computers omit it. */
+    val mainThreadId: String? = null,
 )
 
 /** Project only task-local controls; the original fleet record stays profile-global. */
@@ -479,6 +487,8 @@ data class Room(
     val dm: Boolean? = null,
     /** Desktop sidebar section. Missing or blank means the built-in Channels area. */
     val section: String? = null,
+    /** "team" marks the Everyone group the computer makes itself. Older computers omit it. */
+    val defaultKind: String? = null,
     val busyBotId: String? = null,
     /** Independent user conversations in this channel. DMs omit this field. */
     val tasks: List<BotTask>? = null,

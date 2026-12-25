@@ -52,6 +52,7 @@ internal fun BotThreadRow(
      * The harness reports this out-of-band; the activity string never says
      * it, so the row derives it here rather than parsing activity. */
     queued: Boolean = false,
+    title: String = task.displayTitle,
 ) {
     val runtime = task.runtimeLabel(queued)
     val snoozed = task.isSnoozed(now)
@@ -75,7 +76,7 @@ internal fun BotThreadRow(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
-                text = task.displayTitle,
+                text = title,
                 fontSize = 16.sp,
                 fontWeight = if (task.unread == true) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (dimmed) secondaryTint else MaterialTheme.colorScheme.onSurface,
@@ -90,10 +91,10 @@ internal fun BotThreadRow(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = when (runtime) {
-                                "Waiting on you" -> MaterialTheme.colorScheme.error
+                                "Waiting on you" -> statusColors.attentionText
                                 "Waiting on teammate" -> secondaryTint
                                 "Queued" -> secondaryTint
-                                else -> MaterialTheme.colorScheme.primary
+                                else -> statusColors.ok
                             },
                         )
                     }

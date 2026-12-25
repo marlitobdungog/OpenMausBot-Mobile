@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
@@ -30,7 +29,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,26 +63,24 @@ import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.NotificationTarget
 import com.openmausbot.companion.core.Routine
 import com.openmausbot.companion.core.RoutineRun
+import com.openmausbot.companion.core.RoutinesResponse
 import kotlinx.coroutines.launch
 
 /**
- * Tasks & Routines — the port of `ios/App/TasksRoutinesView.swift`.
+ * The Routines tab: what went wrong first, then what runs next, then the rest.
  *
- * A task is one conversation and result; a routine runs with fresh context and
- * collects results in one thread, with no cron syntax anywhere. Webhook management
- * and the cancel/seen operations on a run are not on the paired allowlist and have no
- * control here — only the receipts a webhook run leaves behind.
+ * Webhook management and the cancel/seen operations on a run are not on the
+ * paired allowlist and have no control here, only the receipts a webhook run
+ * leaves behind.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit) {
+internal fun RoutinesScreen(onOpenSettings: () -> Unit, onOpenChat: (Chat) -> Unit) {
     val session = LocalCompanion.current.session
     val state by session.state.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var routines by remember { mutableStateOf<List<Routine>>(emptyList()) }
-    var runs by remember { mutableStateOf<List<RoutineRun>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var answer by remember { mutableStateOf<RoutinesResponse?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var editor by rememberSaveable(stateSaver = RoutineEditorTarget.Saver) {
         mutableStateOf<RoutineEditorTarget?>(null)
@@ -90,41 +88,45 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
     var deleting by remember { mutableStateOf<Routine?>(null) }
 
     suspend fun reload() {
-        loading = true
-        val loaded = session.loadRoutines()
-        routines = RoutineRules.sorted(loaded.routines)
-        runs = loaded.runs
-        loading = false
+        answer = session.loadRoutines()
     }
 
     LaunchedEffect(Unit) { reload() }
 
-    val receipts = remember(runs) { RoutineRules.receipts(runs) }
+    // Read once, here: the list below must never mix a new answer with the
+    // groups worked out from the previous one.
+    val loaded = answer
+    val receipts = remember(loaded) { RoutineRules.receipts(loaded?.runs.orEmpty()) }
+    val groups = remember(loaded) { RoutineRules.groups(loaded?.routines.orEmpty(), loaded?.runs.orEmpty()) }
+
+    val row: @Composable (Routine, String?, Boolean) -> Unit = { routine, detail, problem ->
+        RoutineRow(
+            routine = routine,
+            bot = state.bot(routine.botId),
+            detail = detail,
+            problem = problem,
+            onEdit = { editor = RoutineEditorTarget.edit(routine) },
+            onRunNow = {
+                scope.launch {
+                    session.runRoutine(routine)
+                    reload()
+                }
+            },
+            onToggle = {
+                scope.launch {
+                    if (!routine.canToggle()) return@launch
+                    session.setRoutineEnabled(routine, !routine.enabled)
+                    reload()
+                }
+            },
+            onDelete = { deleting = routine },
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeaderBackButton(onBack)
-            Text(
-                text = "Threads & Routines",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            ChromeButton(
-                icon = Icons.Filled.Add,
-                contentDescription = "New routine",
-                onClick = { editor = RoutineEditorTarget.new() },
-                size = 36.dp,
-                glyph = 18.dp,
-            )
+        TabHeader(title = "Routines", onOpenSettings = onOpenSettings) {
+            HeaderAction(Icons.Filled.Add, "New routine") { editor = RoutineEditorTarget.new() }
         }
-        HorizontalDivider()
 
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -139,92 +141,78 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
             ) {
-                item(key = "explainer") {
-                    FormSection(header = null, footer = RoutineRules.HEADER_FOOTER) {
-                        IconNote(
-                            text = RoutineRules.HEADER_TASK,
-                            painter = R.drawable.ic_chat_bubbles,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                        IconNote(
-                            text = RoutineRules.HEADER_ROUTINE,
-                            painter = R.drawable.ic_schedule,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                // Nothing until the first answer: a list that filled in from the
+                // bottom would open scrolled past the problems on top.
+                if (loaded != null) {
+                    if (loaded.routines.isEmpty()) {
+                        item(key = "routines-empty") {
+                            SectionNote(
+                                title = RoutineRules.NO_ROUTINES_TITLE,
+                                description = RoutineRules.NO_ROUTINES_DESCRIPTION,
+                            )
+                        }
+                    }
+
+                    if (groups.problems.isNotEmpty()) {
+                        item(key = "problems-header") { SectionHeading("Had a problem") }
+                    }
+                    items(groups.problems, key = { it.routine.id }) { (routine, run) ->
+                        row(routine, RoutineRules.problem(run), true)
+                    }
+
+                    if (groups.comingUp.isNotEmpty()) {
+                        item(key = "coming-header") { SectionHeading("Coming up") }
+                    }
+                    items(groups.comingUp, key = { it.id }) { routine ->
+                        row(routine, RoutineRules.nextRun(routine), false)
+                    }
+
+                    if (groups.off.isNotEmpty()) {
+                        item(key = "off-header") { SectionHeading("Paused or finished") }
+                    }
+                    items(groups.off, key = { it.id }) { routine ->
+                        row(routine, null, false)
+                    }
+
+                    item(key = "receipts-header") {
+                        SectionHeading("Recent runs")
+                    }
+
+                    if (receipts.isEmpty()) {
+                        item(key = "receipts-empty") {
+                            Text(
+                                text = RoutineRules.NO_RECEIPTS,
+                                fontSize = 14.sp,
+                                color = secondaryTint,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        }
+                    }
+
+                    items(receipts, key = { it.id }) { run ->
+                        RoutineRunRow(
+                            run = run,
+                            bot = state.bot(run.botId),
+                            onOpenTask = { target ->
+                                scope.launch {
+                                    // The same resolver a notification tap uses: it
+                                    // hydrates when needed and switches the bot to
+                                    // the task the run created.
+                                    session.openNotification(target)?.let(onOpenChat)
+                                }
+                            },
                         )
                     }
-                }
 
-                item(key = "routines-header") {
-                    SectionHeading("Routines")
-                }
-
-                if (routines.isEmpty() && !loading) {
-                    item(key = "routines-empty") {
-                        SectionNote(
-                            title = RoutineRules.NO_ROUTINES_TITLE,
-                            description = RoutineRules.NO_ROUTINES_DESCRIPTION,
-                        )
-                    }
-                }
-
-                items(routines, key = { it.id }) { routine ->
-                    RoutineRow(
-                        routine = routine,
-                        bot = state.bot(routine.botId),
-                        onEdit = { editor = RoutineEditorTarget.edit(routine) },
-                        onRunNow = {
-                            scope.launch {
-                                session.runRoutine(routine)
-                                reload()
-                            }
-                        },
-                        onToggle = {
-                            scope.launch {
-                                if (!routine.canToggle()) return@launch
-                                session.setRoutineEnabled(routine, !routine.enabled)
-                                reload()
-                            }
-                        },
-                        onDelete = { deleting = routine },
-                    )
-                }
-
-                item(key = "receipts-header") {
-                    SectionHeading("Run receipts")
-                }
-
-                if (receipts.isEmpty() && !loading) {
-                    item(key = "receipts-empty") {
+                    item(key = "webhooks") {
                         Text(
-                            text = RoutineRules.NO_RECEIPTS,
+                            text = RoutineRules.WEBHOOKS_NOTE,
                             fontSize = 14.sp,
                             color = secondaryTint,
-                            modifier = Modifier.padding(horizontal = 20.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                         )
-                    }
-                }
-
-                items(receipts, key = { it.id }) { run ->
-                    RoutineRunRow(
-                        run = run,
-                        bot = state.bot(run.botId),
-                        onOpenTask = { target ->
-                            scope.launch {
-                                // The same resolver a notification tap uses: it
-                                // hydrates when needed and switches the bot to
-                                // the task the run created.
-                                session.openNotification(target)?.let(onOpenChat)
-                            }
-                        },
-                    )
-                }
-
-                item(key = "webhooks") {
-                    FormSection(header = "Webhooks", footer = RoutineRules.WEBHOOKS_FOOTER) {
-                        IconNote(text = RoutineRules.WEBHOOKS_LABEL, icon = Icons.Filled.Lock)
                     }
                 }
             }
@@ -331,6 +319,8 @@ internal data class RoutineEditorTarget(
 private fun RoutineRow(
     routine: Routine,
     bot: Bot?,
+    detail: String?,
+    problem: Boolean,
     onEdit: () -> Unit,
     onRunNow: () -> Unit,
     onToggle: () -> Unit,
@@ -344,16 +334,16 @@ private fun RoutineRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = MIN_TOUCH_TARGET)
+            .heightIn(min = 60.dp)
             .clickable(role = Role.Button, onClick = onEdit)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (bot != null) {
             BotAvatar(
                 bot = bot,
-                size = 42.dp,
+                size = 40.dp,
                 state = if (routine.enabled) MausState.IDLE else MausState.SLEEPING,
                 animated = false,
             )
@@ -362,7 +352,7 @@ private fun RoutineRow(
                 imageVector = Icons.Filled.Warning,
                 contentDescription = null,
                 tint = secondaryTint,
-                modifier = Modifier.size(42.dp).padding(9.dp),
+                modifier = Modifier.size(40.dp).padding(9.dp),
             )
         }
 
@@ -373,11 +363,20 @@ private fun RoutineRow(
             Text(routine.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 text = RoutineRules.routineSubtitle(routine, bot?.name),
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 color = secondaryTint,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            detail?.let {
+                Text(
+                    text = it,
+                    fontSize = 14.sp,
+                    color = if (problem) MaterialTheme.colorScheme.error else secondaryTint,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         badge?.let {
@@ -386,7 +385,7 @@ private fun RoutineRow(
                 Icon(
                     painter = painterResource(R.drawable.ic_pause_circle),
                     contentDescription = it.label,
-                    tint = attentionTint,
+                    tint = statusColors.attentionText,
                     modifier = Modifier.size(20.dp),
                 )
             } else {
@@ -400,13 +399,7 @@ private fun RoutineRow(
         }
 
         Box {
-            ChromeButton(
-                icon = Icons.Filled.MoreVert,
-                contentDescription = "Actions for ${routine.name}",
-                onClick = { menuOpen = true },
-                size = 36.dp,
-                glyph = 18.dp,
-            )
+            HeaderAction(Icons.Filled.MoreVert, "Actions for ${routine.name}") { menuOpen = true }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("Run now") },
@@ -515,12 +508,12 @@ private fun RoutineRunRow(
                     Text(
                         text = RoutineRules.WAITING_ON_YOU,
                         fontSize = 14.sp,
-                        color = attentionTint,
+                        color = statusColors.attentionText,
                     )
                 }
                 NotificationTarget.from(run.botId, run.threadId)?.let { target ->
                     ActionRow(
-                        text = "Open thread",
+                        text = "Open chat",
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         onClick = { onOpenTask(target) },
                     )
@@ -573,36 +566,25 @@ private fun RunStatusIcon(status: RoutineRules.RunStatus, tint: Color) {
     }
 }
 
-/**
- * SwiftUI's `.green` / `.orange` / `.red` / `.secondary`, in this app's palette:
- * the accent is already the mascot green, the mascot orange is the one this
- * theme does not name, and `error` is the red every other screen uses.
- */
 @Composable
 private fun runStatusTint(status: RoutineRules.RunStatus): Color = when (status) {
-    RoutineRules.RunStatus.COMPLETED -> MaterialTheme.colorScheme.primary
-    RoutineRules.RunStatus.WAITING -> attentionTint
+    RoutineRules.RunStatus.COMPLETED -> statusColors.ok
+    RoutineRules.RunStatus.WAITING -> statusColors.attentionText
     RoutineRules.RunStatus.FAILED -> MaterialTheme.colorScheme.error
     else -> secondaryTint
 }
 
-/** What "this stopped and is waiting for you" is painted with. */
-internal val attentionTint: Color = Color(MausPalette.argb("orange"))
-
 @Composable
 internal fun SectionHeading(text: String) {
-    Column(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = text.uppercase(),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = secondaryTint,
-        )
-        HorizontalDivider()
-    }
+    Text(
+        text = text,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = secondaryTint,
+        modifier = Modifier
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)
+            .semantics { heading() },
+    )
 }
 
 /** `ContentUnavailableView`, inside a section rather than filling the screen. */

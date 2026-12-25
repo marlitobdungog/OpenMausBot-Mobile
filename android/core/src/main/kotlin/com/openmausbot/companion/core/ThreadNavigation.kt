@@ -6,7 +6,7 @@ data class BotThreadGroup(val project: BotProject?, val tasks: List<BotTask>) {
 }
 
 val BotTask.displayTitle: String
-    get() = title.trim().ifEmpty { "Untitled thread" }
+    get() = title.trim().ifEmpty { "Untitled chat" }
 
 /** The thread's own turn is running — the desktop's isWorking exactly.
  * A run counts as work here exactly as its row labels it Working. */

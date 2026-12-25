@@ -88,7 +88,6 @@ import com.openmausbot.companion.core.voiceNotes
 import com.openmausbot.companion.core.DisplayedMessageAttachment
 import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.Message
-import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.ToolActivity
 import com.openmausbot.companion.core.forTask
@@ -437,6 +436,8 @@ private fun MessageContent(
         // Turn-audit chip (tool list + reply preview). Desktop shows it only
         // behind a "show tool calls" setting Android doesn't have; hide it.
         Message.Kind.DIGEST -> {}
+        Message.Kind.SECRET -> SecretCard(chat, message)
+        Message.Kind.SIGNIN -> SignInCard(chat, message)
         // A message kind from a newer computer. Almost everything the harness
         // sends carries `text`, so showing it is usually the whole message and
         // always better than a gap in the transcript. When there is nothing to
@@ -1088,12 +1089,15 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(secondaryTint.copy(alpha = 0.13f), RoundedCornerShape(22.dp))
+            .background(
+                if (card.isPending) statusColors.attentionContainer else secondaryTint.copy(alpha = 0.13f),
+                RoundedCornerShape(22.dp),
+            )
             .then(
                 if (card.isPending) {
                     Modifier.border(
-                        1.5.dp,
-                        MaterialTheme.colorScheme.primary,
+                        1.dp,
+                        statusColors.attentionOutline,
                         RoundedCornerShape(22.dp),
                     )
                 } else {

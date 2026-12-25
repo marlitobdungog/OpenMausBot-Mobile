@@ -30,6 +30,14 @@ data class Connection(
     val serverEnvironmentId: String? = null,
     val serverScopes: List<String>? = null,
 ) {
+    /**
+     * A password may travel this route: HTTPS, or a tailnet that encrypts it.
+     * Plain HTTP on a shared network would let others read it.
+     */
+    val canCarrySecrets: Boolean
+        get() = (activeEndpoint ?: CompanionEndpoint.direct(host, port, priority = 0))
+            ?.let { it.isSecure || it.protectsCredentials } == true
+
     val pairedWithServer: Boolean get() = serverEnvironmentId != null
 
     val baseUrl: URI?

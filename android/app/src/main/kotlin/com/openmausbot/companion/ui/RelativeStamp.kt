@@ -84,6 +84,28 @@ object RelativeStamp {
         .withLocale(locale)
         .format(zoned(atMillis, zone))
 
+    /** An instant near now, the way a person says it: "today 9:51 AM", "Dec 22, 9:51 AM". */
+    fun near(
+        atMillis: Double,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val day = zoned(atMillis, zone).toLocalDate()
+        val today = zoned(nowMillis.toDouble(), zone).toLocalDate()
+        val clock = time(atMillis, zone, locale)
+        return when (day) {
+            today -> "today $clock"
+            today.plusDays(1) -> "tomorrow $clock"
+            today.minusDays(1) -> "yesterday $clock"
+            else -> if (day.year == today.year) {
+                "${dateFormatter(locale).format(day)}, $clock"
+            } else {
+                dateAndTime(atMillis, zone, locale)
+            }
+        }
+    }
+
     private fun zoned(millis: Double, zone: ZoneId): ZonedDateTime =
         ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis.toLong()), zone)
 
