@@ -1,9 +1,10 @@
-# OpenMausBot Android companion
+# Pocket Crew (Android companion for OpenMausBot)
 
 The Android counterpart to the iOS companion app: pair a phone with a computer
 running OpenMausBot, then read and answer from the phone.
 
-- `applicationId` — `com.openmausbot.companion`
+- `applicationId` — `io.github.marlitobdungog.pocketcrew` for the release (it never changes once
+  released), `com.openmausbot.companion.preview` for the preview
 - `minSdk` 26 (Android 8.0), `targetSdk` / `compileSdk` 37
 - Deep-link scheme — `openmausbot`
 - Two modules: `:core` (protocol, ported from `ios/Sources/CompanionCore`) and
@@ -35,7 +36,7 @@ cd android
 ```
 
 Install `app/build/outputs/apk/preview/app-preview.apk`. Its launcher name is
-**OpenMausBot Preview**, its application ID is `com.openmausbot.companion.preview`,
+**Pocket Crew Preview**, its application ID is `com.openmausbot.companion.preview`,
 and its version ends in `-threads-preview`. Gradle signs it with the local debug
 key, so no release signing material is needed. It installs beside the released
 app with separate pairing, preferences and messages; it does not update that app.
@@ -82,11 +83,15 @@ The signing key belongs to the maintainer and never enters this repository.
 `.gitignore` refuses `*.jks`, `*.keystore` and `*.p12` repo-wide, and
 `android/keystore.properties` alongside them.
 
+Pocket Crew releases are signed with `release.sh` in the private builds repository: it creates
+the key, signs a prepared APK on the key holder's own computer, checks the signature and
+publishes the result. The commands below are the same steps by hand.
+
 Create a key once, outside any clone of this repository:
 
 ```sh
-keytool -genkeypair -v -keystore ~/openmausbot-release.jks \
-  -storetype PKCS12 -alias openmausbot -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -v -keystore ~/pocket-crew-release.jks \
+  -storetype PKCS12 -alias pocketcrew -keyalg RSA -keysize 4096 -validity 10000
 ```
 
 Then, for each release:
@@ -95,7 +100,7 @@ Then, for each release:
 # whichever build-tools version is installed; any recent one works
 APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner"
 
-"$APKSIGNER" sign --ks ~/openmausbot-release.jks --ks-key-alias openmausbot \
+"$APKSIGNER" sign --ks ~/pocket-crew-release.jks --ks-key-alias pocketcrew \
   --out app-release.apk app-release-unsigned.apk
 
 "$APKSIGNER" verify --verbose --print-certs app-release.apk
@@ -105,8 +110,8 @@ Without `--ks-pass`, `apksigner` prompts for the password, which keeps it out of
 the shell history. `verify` should report `Verifies` along with v2 and v3
 signature scheme lines.
 
-Keep that keystore file and its passwords backed up. Google Play ties an app to
-the key that first signed it; losing it means the listing cannot be updated.
+Keep that keystore file and its passwords backed up. Android ties an app to
+the key that first signed it; losing it means installed copies can no longer be updated.
 
 ### Signing from Gradle instead
 
@@ -117,9 +122,9 @@ silently inherit a stale `keystore.properties` from a cached workspace.
 `android/keystore.properties` (gitignored):
 
 ```properties
-storeFile=/absolute/path/to/openmausbot-release.jks
+storeFile=/absolute/path/to/pocket-crew-release.jks
 storePassword=…
-keyAlias=openmausbot
+keyAlias=pocketcrew
 keyPassword=…
 ```
 
@@ -146,11 +151,11 @@ Android 6 and below, which `minSdk 26` already excludes.
 There is one line to edit per release, in `app/build.gradle.kts`:
 
 ```kotlin
-private val appVersionName = "1.0.0"
+private val appVersionName = "1.6.0"
 ```
 
 `versionCode` is derived from it as `MAJOR * 10000 + MINOR * 100 + PATCH`, so
-`1.0.0` is `10000`, `1.0.1` is `10001`, `2.0.0` is `20000`. Each part must be in
+`1.6.0` is `10600`, `1.6.1` is `10601`, `2.0.0` is `20000`. Each part must be in
 `0..99`; a name outside `X.Y.Z` fails the build rather than resolving to a number
 nobody chose. There is no second number to remember to bump.
 

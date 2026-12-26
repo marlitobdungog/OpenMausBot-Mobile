@@ -69,7 +69,7 @@ private val releaseKeystore: java.io.File? = when {
 // The one line to edit at a release. `versionCode` is derived from it below, so
 // there is no second number to bump and no way to build a new version under a
 // code the Play Store has already accepted.
-private val appVersionName = "1.5.0"
+private val appVersionName = "1.6.0"
 
 // Play orders uploads by `versionCode` alone and refuses one it has already
 // seen, so the code has to rise whenever the name does — and rise in the
@@ -89,6 +89,12 @@ private val appVersionCode = run {
     }
     parts[0] * 10_000 + parts[1] * 100 + parts[2]
 }
+
+// The ID phones know the released app by. It is ours rather than upstream's
+// `com.openmausbot.companion`, which belongs to the Play Store app and is signed
+// with a key we do not hold: Android refuses to install one over the other.
+// Never change it after a release, or phones treat the next one as a new app.
+private val releaseApplicationId = "io.github.marlitobdungog.pocketcrew"
 
 android {
     namespace = "com.openmausbot.companion"
@@ -192,6 +198,14 @@ android {
             // the suite never loads Robolectric at all.
             isIncludeAndroidResources = true
         }
+    }
+}
+
+androidComponents {
+    // Only the release takes the new ID. Preview keeps the one it is already
+    // installed under, so new test builds still update it in place.
+    onVariants(selector().withBuildType("release")) {
+        it.applicationId.set(releaseApplicationId)
     }
 }
 

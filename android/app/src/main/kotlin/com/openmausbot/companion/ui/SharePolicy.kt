@@ -261,7 +261,7 @@ object SharePolicy {
     }
 
     fun notPaired(): String =
-        "Open the OpenMausBot app once after updating. If this phone still isn't connected, pair it before sharing."
+        "Open the Pocket Crew app once after updating. If this phone still isn't connected, pair it before sharing."
 
     fun noDestinations(): String =
         "There aren't any bots or channels to send this to yet. Create one on your computer first."
@@ -285,14 +285,14 @@ object SharePolicy {
         "$name isn't a supported document. Try PDF, text, Word, Excel, or PowerPoint."
 
     fun unreadable(name: String): String =
-        "OpenMausBot couldn't read $name. Try exporting it to Files first."
+        "Pocket Crew couldn't read $name. Try exporting it to Files first."
 
     fun sendTimedOut(): String = "Sending took too long. Check your connection and try again."
 
-    fun generic(): String = "OpenMausBot couldn't send this. Please try again."
+    fun generic(): String = "Pocket Crew couldn't send this. Please try again."
 
     fun pairingExpired(): String =
-        "This phone's pairing has expired. Open OpenMausBot and pair it again."
+        "This phone's pairing has expired. Open Pocket Crew and pair it again."
 
     fun ignoredCaption(count: Int): String = if (count == 1) {
         "1 unsupported item was left out."
