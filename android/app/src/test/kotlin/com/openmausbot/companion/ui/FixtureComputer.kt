@@ -2,6 +2,7 @@ package com.openmausbot.companion.ui
 
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.Frame
@@ -34,6 +35,7 @@ internal class FixtureComputer : AutoCloseable {
                     path == "/api/instances" -> json("""{"instances":[]}""")
                     path == "/api/threads/trip/messages" -> json("""{"messages":$TRIP,"hasMore":false}""")
                     path == "/api/threads/deploy/messages" -> json("""{"messages":$DEPLOY,"hasMore":false}""")
+                    path == "/api/threads/news-1/messages" -> json("""{"messages":$NEWS_RUN,"hasMore":false}""")
                     path.startsWith("/api/threads/") -> json("""{"messages":[],"hasMore":false}""")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -85,7 +87,7 @@ internal class FixtureComputer : AutoCloseable {
             "scout", "Scout", "Research", "blue",
             task("scout-main", "Hello", 600), task("trip", "Trip to Cebu", 12), task("prices", "Compare laptop prices", 2_000),
             run("news-2", "Morning news · Dec 25, 9:00 AM", 60), run("news-1", "Morning news · Dec 24, 9:00 AM", 1_500),
-        ),
+        ).copy(messages = CompanionJson.decodeFromString(REPORT)),
         member(
             "ada", "Ada", "Engineer", "orange",
             task("ada-main", "Hello", 300), task("notes", "Release notes", 30, unread = true), task("deploy", "Staging deploy", 45),
@@ -111,6 +113,19 @@ internal class FixtureComputer : AutoCloseable {
             {"id":"u1","role":"user","kind":"text","at":${NOW - 800_000},"text":"Find me a hotel near the convention centre for two nights."},
             {"id":"b1","role":"bot","kind":"text","at":${NOW - 760_000},"text":"I found two that fit your budget. Both have free cancellation and breakfast."},
             {"id":"ask-trip","role":"bot","kind":"options","at":${NOW - 720_000},"card":$CARD}]"""
+
+        val INSTRUCTION = "Read the front pages and pick the three stories that matter most. " + "Skip sport and celebrity news. ".repeat(20).trim()
+
+        /** A routine's report in the main chat, and the run it came from. */
+        private val REPORT = """[
+            {"id":"r1","role":"bot","kind":"text","at":${NOW - 3_600_000},"text":"Three stories today.",
+             "automation":{"routineId":"news","runId":"run-news-1","name":"Morning news","trigger":"schedule",
+                           "executionThreadId":"news-1","scheduledFor":${NOW - 3_600_000}}}]"""
+
+        private val NEWS_RUN = """[
+            {"id":"n1","role":"user","kind":"text","at":${NOW - 3_700_000},
+             "text":"[Scheduled routine \"Morning news\" — do this now:]\nTrigger id: news\n$INSTRUCTION"},
+            {"id":"n2","role":"bot","kind":"text","at":${NOW - 3_600_000},"text":"Three stories today.","turnId":"n","turnTerminal":true}]"""
 
         private val DEPLOY = """[
             {"id":"u2","role":"user","kind":"text","at":${NOW - 3_000_000},"text":"Put the new build on staging."},

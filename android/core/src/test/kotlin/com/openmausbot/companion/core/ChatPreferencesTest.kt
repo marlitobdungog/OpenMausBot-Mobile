@@ -40,13 +40,13 @@ class ChatPreferencesTest {
         compaction = Compaction(summary = "summary", tokensBefore = 10),
     )
 
-    // The digest and compaction receipts are the harness talking about the
-    // tool calls: hidden with them, but never folded into a run of them.
+    // The digest is the harness talking about the tool calls, so it goes with
+    // them. A compaction is about the conversation: the web app keeps it too.
 
     @Test
-    fun hiddenDropsDigestAndCompactionReceiptsToo() {
+    fun hiddenDropsTheDigestAndKeepsACompaction() {
         val messages = listOf(text("a"), activity("b"), digest("c"), text("d"), compaction("e"))
-        assertEquals(listOf("a", "d"), transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
+        assertEquals(listOf("a", "d", "e"), transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
     }
 
     @Test
@@ -144,8 +144,8 @@ class ChatPreferencesTest {
 
     @Test
     fun stepsAreFoldedUntilThePersonChooses() {
-        assertEquals(ActivityDetail.REDUCED, ActivityDetail.fromWire(null))
-        assertEquals(ActivityDetail.REDUCED, ActivityDetail.fromWire("unknown"))
+        assertEquals(ActivityDetail.HIDDEN, ActivityDetail.fromWire(null))
+        assertEquals(ActivityDetail.HIDDEN, ActivityDetail.fromWire("unknown"))
         assertEquals(ActivityDetail.FULL, ActivityDetail.fromWire("full"))
     }
 }

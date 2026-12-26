@@ -851,13 +851,27 @@ private fun LoadedChat(
                                     // that used to be at the top.
                                     val anchor = transcript.firstOrNull()?.id
                                     scope.launch {
-                                        session.loadOlder(threadId)
-                                        if (anchor == null) return@launch
-                                        val fresh = session.state.value
-                                        val freshRows = transcriptRows(
-                                            fresh.visibleTranscript(threadId),
-                                            activityDetail,
+                                        // A page can hold nothing but hidden steps. Go
+                                        // on to one that shows something, within reason.
+                                        var fresh = session.state.value
+                                        var freshRows = transcript
+                                        var pages = 0
+                                        do {
+                                            val before = fresh.visibleTranscript(threadId).size
+                                            session.loadOlder(threadId)
+                                            fresh = session.state.value
+                                            freshRows = transcriptRows(
+                                                fresh.visibleTranscript(threadId),
+                                                activityDetail,
+                                            )
+                                            pages++
+                                            // Nothing arrived: the load failed, so leave it to the reader.
+                                            val arrived = fresh.visibleTranscript(threadId).size > before
+                                        } while (
+                                            arrived && freshRows.size <= transcript.size &&
+                                            fresh.hasMore[threadId] == true && pages < MAX_EMPTY_PAGES
                                         )
+                                        if (anchor == null) return@launch
                                         val index = freshRows.indexOfFirst { row ->
                                             row.id == anchor || row.containsMessage(anchor)
                                         }
@@ -1110,6 +1124,9 @@ private fun share(
 }
 
 private const val LOAD_EARLIER_KEY = "companion.loadEarlier"
+
+/** How many pages of nothing but hidden steps one tap on "Load earlier messages" passes over. */
+private const val MAX_EMPTY_PAGES = 5
 private const val LIVE_BUBBLE_KEY = "companion.live"
 private val CHAT_CONTENT_MAX_WIDTH = 840.dp
 

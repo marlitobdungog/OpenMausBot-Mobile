@@ -12,6 +12,7 @@ import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.TranscriptRow
+import com.openmausbot.companion.core.routineInstruction
 import com.openmausbot.companion.core.webhookContent
 
 /**
@@ -351,7 +352,7 @@ object MessageActions {
     /** The text worth putting on the clipboard, or null when there is none. */
     fun copyableText(message: Message): String? = when (message.kind) {
         Message.Kind.TEXT, Message.Kind.UNKNOWN -> message.text
-            ?.let { message.webhookContent?.task ?: AttachedMessageContent.parse(it).text }
+            ?.let { message.webhookContent?.task ?: AttachedMessageContent.parse(message.routineInstruction?.prompt ?: it).text }
             ?.takeIf { it.isNotBlank() }
         // An approval card is worth copying for what it is asking to do.
         Message.Kind.OPTIONS -> message.card

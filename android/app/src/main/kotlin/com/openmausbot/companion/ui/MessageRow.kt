@@ -93,6 +93,7 @@ import com.openmausbot.companion.core.ToolActivity
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.TranscriptCard
 import com.openmausbot.companion.core.TranscriptCards
+import com.openmausbot.companion.core.routineInstruction
 import com.openmausbot.companion.core.webhookContent
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.CancellationException
@@ -150,6 +151,7 @@ fun MessageRow(
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                onLongClickLabel = "Message options",
                 onLongClick = { menuOpen = true },
                 onClick = {},
             ),
@@ -159,6 +161,21 @@ fun MessageRow(
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            message.automation?.let { line ->
+                val run = remember(state.bots, line) { RoutineLineRules.run(line, state) }
+                val status = remember(state.messages, message) {
+                    RoutineLineRules.status(message, line, state.visibleTranscript(chat.threadId))
+                }
+                RoutineCaption(
+                    line = line,
+                    at = message.at,
+                    status = status,
+                    onOpenRun = if (run != null && openThread != null) ({ openThread(run) }) else null,
+                )
+            }
+            remember(message) { message.routineInstruction }?.let {
+                Text("Routine · ${it.name}", fontSize = 12.sp, color = secondaryTint, modifier = Modifier.padding(end = 4.dp))
+            }
             MessageContent(
                 chat = chat,
                 message = message,
@@ -278,6 +295,7 @@ fun MessageRow(
                             clipboard.setClipEntry(
                                 ClipEntry(ClipData.newPlainText(MESSAGE_CLIP_LABEL, text)),
                             )
+                            haptics.play(TactileAction.COPY_MESSAGE)
                         }
                     },
                 )
@@ -465,7 +483,10 @@ private fun TextBubble(
     val card = remember(message.id, message.role, message.text) { TranscriptCards.of(message) }
     // Shared attachments are protocol tags in stored user text. They are not
     // prose, and a server-controlled path must never be presented as a link.
-    val attached = remember(message.id, message.text) { AttachedMessageContent.parse(message.text.orEmpty()) }
+    val instruction = remember(message) { message.routineInstruction }
+    val attached = remember(message.id, message.text) {
+        AttachedMessageContent.parse(instruction?.prompt ?: message.text.orEmpty())
+    }
     val webhook = remember(message) { message.webhookContent }
     // A card brings its own surface, so it drops the bubble — and with it the
     // tail, which is a bubble's chin and not a card's.
@@ -523,9 +544,9 @@ private fun TextBubble(
             // Bots get markdown, you do not — the same split the desktop makes.
             // Markdown you did not intend is worse than markdown you did: a
             // message about `**` should show the asterisks.
-            // Settled text is selectable, so a command, a URL or a paragraph can
-            // be copied — as it can on iOS. The live bubble below is deliberately
-            // left out: selecting text that is still growing fights the reader.
+            // Not selectable in place: selection would take the long press, and
+            // the menu with Copy would open only from the bubble's rim. Part of
+            // a message is copied through that menu's "Select text".
             when (card) {
                 is TranscriptCard.Diff -> DiffCard(card)
                 is TranscriptCard.Table -> DataTableCard(card)
@@ -541,23 +562,21 @@ private fun TextBubble(
                                 onOpen = openAttachment,
                             )
                         }
-                        if (attached.text.isNotEmpty()) {
-                            SelectionContainer {
-                                Text(
-                                    text = attached.text,
-                                    fontSize = 17.sp,
-                                    color = BubbleColor.mineText,
-                                )
-                            }
+                        if (instruction != null) {
+                            RoutineTriggerBody(message.id, attached.text)
+                        } else if (attached.text.isNotEmpty()) {
+                            Text(
+                                text = attached.text,
+                                fontSize = 17.sp,
+                                color = BubbleColor.mineText,
+                            )
                         }
                     }
                 } else {
-                    SelectionContainer {
-                        MarkdownText(
-                            source = message.text.orEmpty(),
-                            openLink = openLink?.let { open -> { url -> open(url, message) } },
-                        )
-                    }
+                    MarkdownText(
+                        source = message.text.orEmpty(),
+                        openLink = openLink?.let { open -> { url -> open(url, message) } },
+                    )
                 }
             }
         }

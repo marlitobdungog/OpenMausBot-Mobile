@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,7 +13,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.lifecycleScope
 import com.openmausbot.companion.core.ActivityDetail
 import com.openmausbot.companion.core.Chat
@@ -152,18 +155,20 @@ class TranscriptPresentationTest {
     }
 
     @Test
-    fun toolStepsStartFoldedAndOpenOnATap() {
+    fun toolStepsStartHiddenAndAFinishedTurnOpensThem() {
         val steps = CompanionJson.decodeFromString<List<Message>>("""
             [
               {"id":"s1","role":"bot","kind":"activity","at":2100,"tool":{"name":"open_page","ok":true},"turnId":"turn"},
-              {"id":"s2","role":"bot","kind":"activity","at":2200,"tool":{"name":"read_page","ok":true},"turnId":"turn"},
+              {"id":"s2","role":"bot","kind":"activity","at":2200,"tool":{"name":"read_page","ok":false},"turnId":"turn"},
               {"id":"late1","role":"bot","kind":"activity","at":6000,"tool":{"name":"save_page","ok":true},"turnId":"next"},
-              {"id":"late2","role":"bot","kind":"activity","at":6100,"tool":{"name":"close_page","ok":true},"turnId":"next"}
+              {"id":"late2","role":"bot","kind":"activity","at":6100,"tool":{"name":"close_page","ok":false},"turnId":"next"},
+              {"id":"wait","role":"bot","kind":"activity","at":6200,"tool":{"name":"notice: Waiting for the browser","ok":true},"turnId":"next"}
             ]
         """)
         mount(null, transcript = listOf(messages[0], messages[1]) + steps.take(2) + messages.drop(2) + steps.drop(2))
         for (name in listOf("open_page", "read_page", "save_page", "close_page")) compose.onNodeWithText(name).assertDoesNotExist()
         compose.onNodeWithText("A dependency is missing.").assertIsDisplayed()
+        compose.onNodeWithText("Waiting for the browser", substring = true).assertIsDisplayed()
         screenshot("transcript-steps-folded")
 
         compose.onNodeWithText("Worked for 4s").performClick()
@@ -172,9 +177,49 @@ class TranscriptPresentationTest {
         compose.onNodeWithText("Worked for 4s").performClick()
         compose.onNodeWithText("open_page").assertDoesNotExist()
 
-        compose.onNodeWithText("Ran 2 steps").performClick()
+        compose.runOnIdle { scene.environment.chatPreferences.setActivityDetail(ActivityDetail.FULL) }
         compose.onNodeWithText("save_page").assertIsDisplayed()
+        compose.onNodeWithText("close_page").assertIsDisplayed()
         screenshot("transcript-steps-open")
+    }
+
+    @Test
+    fun loadingEarlierPassesOverAPageOfHiddenSteps() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    when {
+                        request.path == "/api/instances" -> """{"instances":[]}"""
+                        "before=answer" in request.path.orEmpty() ->
+                            """{"messages":[{"id":"step","role":"bot","kind":"activity","at":900,"tool":{"name":"open_page","ok":false}}],"hasMore":true}"""
+                        "before=step" in request.path.orEmpty() ->
+                            """{"messages":[{"id":"old","role":"user","kind":"text","at":800,"text":"An older question"}],"hasMore":false}"""
+                        else -> """{"messages":[],"hasMore":false}"""
+                    },
+                )
+        }
+        mount(null, transcript = listOf(messages.last()), hasMore = true)
+        compose.onNodeWithText("Load earlier messages").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("An older question").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("open_page").assertDoesNotExist()
+        compose.onNodeWithText("Load earlier messages").assertDoesNotExist()
+    }
+
+    @Test
+    fun holdingTheWordsOfAMessageOffersCopyAndSelectText() {
+        mount(null)
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+
+        for (words in listOf("Triage the build failure.", "A dependency is missing.")) {
+            compose.onNodeWithText(words).performTouchInput { longClick() }
+            compose.onNodeWithText("Select text").assertIsDisplayed()
+            compose.onNodeWithText("Copy").performClick()
+            compose.waitUntil(5_000) { copied() == words }
+        }
     }
 
     @Test
@@ -191,8 +236,8 @@ class TranscriptPresentationTest {
         compose.onNodeWithText(summary).assertIsDisplayed()
         assertEquals(summary, MessageActions.copyableText(compact))
         compose.runOnIdle { scene.environment.chatPreferences.setActivityDetail(ActivityDetail.HIDDEN) }
-        compose.onNodeWithText(compact.compaction!!.chipText).assertDoesNotExist()
-        compose.onNodeWithText(summary).assertDoesNotExist()
+        compose.onNodeWithText(compact.compaction!!.chipText).assertIsDisplayed()
+        compose.onNodeWithText("Digest must stay hidden").assertDoesNotExist()
     }
 
     @Test
@@ -236,8 +281,8 @@ class TranscriptPresentationTest {
         compose.onNodeWithText(targetText).assertIsDisplayed()
     }
 
-    private fun mount(detail: ActivityDetail?, reasoning: Boolean = false, transcript: List<Message> = messages) {
-        val fixture = bot(name = "Scout", busy = reasoning).copy(messages = if (reasoning) emptyList() else transcript)
+    private fun mount(detail: ActivityDetail?, reasoning: Boolean = false, transcript: List<Message> = messages, hasMore: Boolean = false) {
+        val fixture = bot(name = "Scout", busy = reasoning).copy(messages = if (reasoning) emptyList() else transcript, hasMore = hasMore)
         scene = WiringScene(
             connection = Connection(id = "transcript-fixture", name = "Offline fixture", host = "127.0.0.1", port = server.port),
             fleet = Fleet(listOf(fixture), emptyList()),
