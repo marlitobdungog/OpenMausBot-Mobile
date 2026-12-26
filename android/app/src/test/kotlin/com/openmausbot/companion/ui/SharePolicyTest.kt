@@ -129,7 +129,7 @@ class SharePolicyTest {
             SharePolicy.routeLabel(Connection(id = "lan", name = "Lan", host = "10.0.0.2", port = 8810)),
         )
         assertEquals(
-            "This phone's pairing has expired. Open OpenMausBot and pair it again.",
+            "This phone's pairing has expired. Open Pocket Crew and pair it again.",
             SharePolicy.friendlyMessage(APIError.Status(401, "revoked"), "Air"),
         )
         assertEquals(
