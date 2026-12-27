@@ -24,6 +24,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.Markdown
 import com.openmausbot.companion.core.MarkdownBlock
+import com.openmausbot.companion.core.TableAlignment
 
 /**
  * Bot replies, rendered — the port of `ios/App/MarkdownText.swift`.
@@ -156,9 +159,86 @@ private fun MarkdownBlockView(block: MarkdownBlock, tail: Boolean) {
                 )
             }
 
+        is MarkdownBlock.Table -> TableGrid(block, tail, muted)
+
         MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
     }
 }
+
+/**
+ * A table inside a reply, scrolled sideways when it is wider than the bubble.
+ *
+ * The children go in as [tableGridMeasurePolicy] expects them — headings, rules,
+ * then cells row by row — which is also the order a screen reader takes them in.
+ * A long cell wraps at [TABLE_CELL_MAX_WIDTH], so one sentence in a table does
+ * not push the next column a screen away.
+ */
+@Composable
+private fun TableGrid(table: MarkdownBlock.Table, tail: Boolean, muted: Color) {
+    val columns = table.headers.size
+    Layout(
+        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+        content = {
+            table.headers.forEachIndexed { column, header ->
+                TableCell(
+                    text = header,
+                    alignment = table.alignments[column],
+                    tail = tail && table.rows.isEmpty() && column == columns - 1,
+                    muted = muted,
+                    weight = FontWeight.SemiBold,
+                )
+            }
+            repeat(columns) { HorizontalDivider(color = muted.copy(alpha = 0.4f)) }
+            table.rows.forEachIndexed { index, row ->
+                row.forEachIndexed { column, cell ->
+                    TableCell(
+                        text = cell,
+                        alignment = table.alignments[column],
+                        tail = tail && index == table.rows.lastIndex && column == columns - 1,
+                        muted = muted,
+                    )
+                }
+            }
+        },
+        measurePolicy = tableGridMeasurePolicy(
+            columnCount = columns,
+            minColumnWidth = 24.dp,
+            columnGap = 16.dp,
+            rowGap = 8.dp,
+            alignment = { column ->
+                when (table.alignments[column]) {
+                    TableAlignment.LEADING -> Alignment.Start
+                    TableAlignment.CENTER -> Alignment.CenterHorizontally
+                    TableAlignment.TRAILING -> Alignment.End
+                }
+            },
+        ),
+    )
+}
+
+@Composable
+private fun TableCell(
+    text: String,
+    alignment: TableAlignment,
+    tail: Boolean,
+    muted: Color,
+    weight: FontWeight? = null,
+) {
+    Text(
+        text = inline(text, tail, muted),
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontWeight = weight,
+        textAlign = when (alignment) {
+            TableAlignment.LEADING -> TextAlign.Start
+            TableAlignment.CENTER -> TextAlign.Center
+            TableAlignment.TRAILING -> TextAlign.End
+        },
+        modifier = Modifier.widthIn(max = TABLE_CELL_MAX_WIDTH),
+    )
+}
+
+private val TABLE_CELL_MAX_WIDTH = 140.dp
 
 @Composable
 private fun MarkerRow(symbol: String, indent: Int, text: String, tail: Boolean, muted: Color) {
