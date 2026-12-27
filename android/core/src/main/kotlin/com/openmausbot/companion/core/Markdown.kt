@@ -8,7 +8,16 @@ sealed interface MarkdownBlock {
     data class Code(val language: String?, val text: String) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data object Rule : MarkdownBlock
+
+    /** A pipe table. [alignments] and every row are exactly as long as [headers]. */
+    data class Table(
+        val headers: List<String>,
+        val alignments: List<TableAlignment>,
+        val rows: List<List<String>>,
+    ) : MarkdownBlock
 }
+
+enum class TableAlignment { LEADING, CENTER, TRAILING }
 
 object Markdown {
     fun blocks(source: String): List<MarkdownBlock> {
@@ -69,6 +78,13 @@ object Markdown {
                 continue
             }
 
+            MarkdownTables.take(line, lines, index)?.let { (table, next) ->
+                flushParagraph()
+                blocks += table
+                index = next
+                continue
+            }
+
             listItem(line)?.let {
                 flushParagraph()
                 blocks += it
@@ -81,7 +97,7 @@ object Markdown {
         return blocks
     }
 
-    private fun heading(trimmed: String): MarkdownBlock.Heading? {
+    internal fun heading(trimmed: String): MarkdownBlock.Heading? {
         val hashes = trimmed.takeWhile { it == '#' }.length
         if (hashes !in 1..6) return null
         val rest = trimmed.drop(hashes)
@@ -89,7 +105,7 @@ object Markdown {
         return MarkdownBlock.Heading(hashes, rest.trim())
     }
 
-    private fun listItem(line: String): MarkdownBlock? {
+    internal fun listItem(line: String): MarkdownBlock? {
         val leading = line.takeWhile { it == ' ' || it == '\t' }.length
         val indent = (leading / 2).coerceAtMost(4)
         val trimmed = line.trim()

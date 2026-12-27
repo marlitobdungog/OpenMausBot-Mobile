@@ -252,6 +252,26 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun aTableBetweenSentencesIsDrawnAsAGridInTheSettledReply() {
+        mount(ActivityDetail.HIDDEN, transcript = listOf(messages.last().copy(text = """
+            Here are the build times. Linux is fastest at 9 min.
+
+            | Platform | Average time over ten runs | Last run | Machine | Result |
+            |---|---|---|---|---|
+            | Linux (x64) | 9 min | Monday morning, first attempt | Shared runner | Passed |
+            | Windows (arm64) | 14 min | Monday morning, second attempt | Own runner | Passed, one retry |
+
+            **Caveats:**
+
+            - Source: the build log.
+        """.trimIndent())))
+        compose.onNodeWithText("Linux (x64)").assertIsDisplayed()
+        compose.onNodeWithText("9 min").assertIsDisplayed()
+        compose.onNodeWithText("|", substring = true).assertDoesNotExist()
+        screenshot("table-in-chat")
+    }
+
+    @Test
     fun webhookActionsCopyOnlyTheTaskAndDoNotOfferTextOnlyRetry() {
         assertEquals("Triage the build failure.", MessageActions.copyableText(messages.first()))
         assertNull(MessageActions.editableText(messages.first()))

@@ -179,6 +179,7 @@ class MarkdownTest {
         is MarkdownBlock.Heading -> block.text
         is MarkdownBlock.Code -> block.language.orEmpty() + block.text
         is MarkdownBlock.Quote -> block.text
+        is MarkdownBlock.Table -> (block.headers + block.rows.flatten()).joinToString("")
         MarkdownBlock.Rule -> ""
     }
 }

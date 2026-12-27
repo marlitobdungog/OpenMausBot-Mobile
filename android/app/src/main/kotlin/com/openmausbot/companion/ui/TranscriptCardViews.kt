@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -410,6 +411,7 @@ internal fun tableGridMeasurePolicy(
     minColumnWidth: Dp = TABLE_MIN_COLUMN_WIDTH,
     columnGap: Dp = TABLE_COLUMN_GAP,
     rowGap: Dp = TABLE_ROW_GAP,
+    alignment: (column: Int) -> Alignment.Horizontal = { Alignment.Start },
 ): MeasurePolicy = MeasurePolicy { measurables, constraints ->
     require(columnCount > 0) { "a table with no columns has nothing to lay out" }
     val rowCount = (measurables.size - columnCount * 2) / columnCount
@@ -451,11 +453,18 @@ internal fun tableGridMeasurePolicy(
         baseline += (0 until columnCount).maxOf { cells[row * columnCount + it].height }
     }
 
+    // Left to right here; `placeRelative` does the mirroring.
+    fun inset(column: Int, childWidth: Int) =
+        alignment(column).align(childWidth, widths[column], LayoutDirection.Ltr)
+
     layout(constraints.constrainWidth(width), constraints.constrainHeight(baseline)) {
-        headings.forEachIndexed { column, heading -> heading.placeRelative(x[column], 0) }
+        headings.forEachIndexed { column, heading ->
+            heading.placeRelative(x[column] + inset(column, heading.width), 0)
+        }
         rules.forEachIndexed { column, rule -> rule.placeRelative(x[column], ruleY) }
         cells.forEachIndexed { index, cell ->
-            cell.placeRelative(x[index % columnCount], y[index / columnCount])
+            val column = index % columnCount
+            cell.placeRelative(x[column] + inset(column, cell.width), y[index / columnCount])
         }
     }
 }
